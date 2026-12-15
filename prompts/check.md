@@ -4,9 +4,10 @@ The check prompt. The plugin appends it as one user message to a copy of the ses
 Measured on 2026-11-26 (0.7.0) on recorded turns of one private project with an invariants file.
 On four failing turns the check raised an alert on the expected invariant in 3 of 3 tries each,
 with numbered invariants (`invariant <n>`) and with invariants as bullets (`invariant "<…>"`).
-On 8 sound turns, 2 tries each, it raised 7 alerts: none false, 5 correct, 2 not judged.
-Not measured yet: a marked part of AGENTS.md or CLAUDE.md, and the person's own invariants
-under their heading.
+On 8 sound turns, 2 tries each, it raised 7 alerts: none false, 7 correct.
+Measured on 2026-12-15 (0.8.0) on the same turns: 12 of 12 alerts with a marked part of
+AGENTS.md, and 12 of 12 with two of the invariants as the person's own under their heading.
+False alerts: 1 and 2 of 16.
 Change it only together with an eval run (exception for tiny changes: docs/review.md).
 -->
 
