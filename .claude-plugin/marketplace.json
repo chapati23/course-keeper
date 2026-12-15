@@ -1,6 +1,6 @@
 {
   "name": "course-keeper",
   "owner": { "name": "course-keeper" },
-  "description": "Checks a coding session against the project's vision and the person's standing instructions, and alerts the person when it deviates.",
+  "description": "Checks a coding session against the invariants in AGENTS.md, CLAUDE.md or INVARIANTS.md and the person's standing instructions, and alerts the person when it deviates.",
   "plugins": [{ "name": "course-keeper", "displayName": "Course Keeper", "source": "./" }]
 }

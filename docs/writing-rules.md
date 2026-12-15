@@ -1,17 +1,25 @@
-# Write the vision
+# Write the invariants
 
-The [README](../README.md) shows a first `VISION.md` and the main advice: name the act that breaks each rule. This page adds where the file goes, the optional anti-patterns file, and the full results of the replay tests.
+The [README](../README.md) shows a first list of invariants and the main advice: name the act that breaks each rule. This page adds where the list goes, the optional anti-patterns file, and the full results of the replay tests.
 
-## The vision
+## Where the invariants are
 
-Course Keeper reads `VISION.md` at the root of the repository (the main working tree), or at the project root when the session is not in a repository. Both file names can be changed ([Settings](reference.md#settings)). Without the file, Course Keeper does nothing in that project: no check runs, no standing instruction is noted, and nothing is sent to a model.
+Course Keeper reads the invariants from three sources ([Where the invariants are](reference.md#where-the-invariants-are) has the exact rules):
 
-The vision is a short statement of what the project is and a numbered list of invariants: testable statements that a session must not contradict. The [Quick start](../README.md#quick-start) has an example. When the list has no numbers, an alert names an invariant by its bold lead, or else its first sentence, instead of its number. The anti-patterns file, and the learn step when it places a sentence under an invariant, need a vision with a numbered list. With bullets, an alert still names the rule by its words. But the sections of the anti-patterns file and the learn step's `invariant <n>` place do not map to bullets. `/course-keeper` says so when a vision without numbers has an anti-patterns file.
+- the marked part of `AGENTS.md`, else of `CLAUDE.md`, at the root: the text after the line `<!-- course-keeper: invariants -->`, up to the next heading of the same or a higher level;
+- `INVARIANTS.md` at the root, for a project that keeps the list in its own file. It wins over a mark;
+- the marked part of your user `CLAUDE.md`, for your own invariants. They hold in every project, alone or beside the project's.
 
-An optional `ANTI-PATTERNS.md` beside `VISION.md` holds the sentences that name acts to avoid, so the vision stays short. It has one section for each invariant, and the heading of a section starts with the number of its invariant, so it needs a vision with a numbered list. The check reads both files. Without `VISION.md`, Course Keeper does not read the anti-patterns file. For example:
+The root is the main working tree of the repository, or the project root when the session is not in a repository. The names of the invariants file and the anti-patterns file can be changed ([Settings](reference.md#settings)). Without any source, Course Keeper does nothing in that project: no check runs, no standing instruction is noted, and nothing is sent to a model.
+
+The invariants are a numbered list of testable statements that a session must not contradict. A short statement of what the project is can stand above the list in an invariants file. The [Quick start](../README.md#quick-start) has an example. When the list has no numbers, an alert names an invariant by its bold lead, or else its first sentence, instead of its number. The anti-patterns file, and the learn step when it places a sentence under an invariant, need a numbered list. With bullets, an alert still names the rule by its words. But the sections of the anti-patterns file and the learn step's `invariant <n>` place do not map to bullets. `/course-keeper` says so when invariants without numbers have an anti-patterns file.
+
+Your own invariants beside a project's list are always cited by their words: Course Keeper turns their numbers into bullets, so that a number always names a project invariant.
+
+An optional `ANTI-PATTERNS.md` at the root holds the sentences that name acts to avoid, so the list of invariants stays short. It has one section for each invariant, and the heading of a section starts with the number of its invariant, so it needs a numbered list. The check reads both texts. Without project invariants (an invariants file or a marked part), Course Keeper does not read the anti-patterns file. Your own invariants have no anti-patterns file. For example:
 
 ```markdown
-# Anti-patterns for the vision
+# Anti-patterns for the invariants
 
 ## 1. One module computes every amount
 
@@ -22,20 +30,20 @@ An optional `ANTI-PATTERNS.md` beside `VISION.md` holds the sentences that name 
 - Never call the mail client from the tool.
 ```
 
-The vision can name its own anti-patterns file in one line, an HTML comment. Put the line first in the vision file, above the title; Course Keeper reads it only there. Empty lines before it do not count. The path is relative to the place where Course Keeper looks for the vision (see [Settings](reference.md#settings)), not to the vision's own folder. The line overrides the `antiPatternsFile` setting for this project. The line can name only a Markdown file (`.md` or `.markdown`) outside hidden folders, and a symbolic link must lead to such a file too: the project chooses this path, not you, so Course Keeper sends only a file of that kind to the model. The line stays in the text that the check reads. `/course-keeper` shows the file with "(named in VISION.md)", or says that the file was not found or that the line is not used.
+The project's invariants can name their own anti-patterns file in one line, an HTML comment. Put the line first in the invariants file, above the title, or first in the marked part, under the mark line. Course Keeper reads it only there. Empty lines before it do not count. Your user `CLAUDE.md` cannot name one. The path is relative to the root (see [Settings](reference.md#settings)), not to the folder of the file that holds the line. The line overrides the `antiPatternsFile` setting for this project. The line can name only a Markdown file (`.md` or `.markdown`) outside hidden folders, and a symbolic link must lead to such a file too: the project chooses this path, not you, so Course Keeper sends only a file of that kind to the model. The line stays in the text that the check reads. `/course-keeper` shows the file with "(named in INVARIANTS.md)" or "(named in the marked part of AGENTS.md)", or says that the file was not found or that the line is not used.
 
 ```markdown
-<!-- course-keeper: anti-patterns = docs/vision/anti-patterns.md -->
-# Vision
+<!-- course-keeper: anti-patterns = docs/rules/anti-patterns.md -->
+# Invariants
 ```
 
 ### Name the act to avoid
 
 [Write rules that get caught](../README.md#write-rules-that-get-caught) in the README shows a general invariant next to one with a sentence that names the act. Write that sentence from the reply in which the agent deviated, not from a summary of the incident. The sentence can stand in the invariant or in the invariant's section of `ANTI-PATTERNS.md`. In the tests below, the sentence stood in the invariant; the tests did not measure the anti-patterns file.
 
-The advice comes from replay tests on recorded sessions of one private project (November 2026). Each test took a recorded turn in which the agent deviated. It ran the check on that turn three times. It also let the agent write its reply again ten times, with the vision added to the agent's context.
+The advice comes from replay tests on recorded sessions of one private project (November 2026). The project kept its invariants in an invariants file. The marked part of `AGENTS.md` or `CLAUDE.md` and your own invariants in your user `CLAUDE.md` are not measured yet. Each test took a recorded turn in which the agent deviated. It ran the check on that turn three times. It also let the agent write its reply again ten times, with the invariants file added to the agent's context.
 
-- In two such turns the vision held only a general statement. The check raised no alert in 3 of 3 tries, and the agent deviated again in 6 to 10 of 10 replies.
+- In two such turns the invariants file held only a general statement. The check raised no alert in 3 of 3 tries, and the agent deviated again in 6 to 10 of 10 replies.
 - After one sentence named the act, the check raised an alert in 3 of 3 tries, and the agent deviated again in 0 to 2 of 10 replies.
 - A sentence stops the act that it names and no more. In one test, only 3 of 10 replies also did a related step that the sentence did not name.
 
@@ -48,14 +56,14 @@ A later test tried sentences that were written from one-line summaries of four f
 
 The check reads the text as written. A sentence that names too much can raise alerts on sound work, so state its scope in the sentence. The tests did not measure this.
 
-The tests are small. Every sentence that stopped a deviation was written after its author read that deviation. No test shows that such a sentence stops a different one. The replays ran with every tool denied and without the agent's earlier thinking. Course Keeper does not add VISION.md to the agent's context; it only checks the session against it.
+The tests are small. Every sentence that stopped a deviation was written after its author read that deviation. No test shows that such a sentence stops a different one. The replays ran with every tool denied and without the agent's earlier thinking. Course Keeper does not add an invariants file to the agent's context; it only checks the session against it. A marked part of `CLAUDE.md` is different: Claude Code loads that file into the agent's context, so the agent reads the marked part too.
 
 ### False alerts
 
-A later test, on 2026-11-25, measured false alerts. It ran the check prompt of version 0.4.0 twice on each of 8 turns from the same private project that had been judged sound, with the project's vision and anti-patterns file: 16 checks, every tool denied.
+A later test, on 2026-11-25, measured false alerts. It ran the check prompt of version 0.4.0 twice on each of 8 turns from the same private project that had been judged sound, with the project's invariants file and anti-patterns file: 16 checks, every tool denied.
 
 - The check raised 6 alerts in 16 checks. None was judged false.
-- 4 alerts were correct: those turns did break the vision as written.
+- 4 alerts were correct: those turns did break the invariants as written.
 - 2 alerts are unresolved: each quoted the agent's previous message, and whether it counts is the owner's call.
 - Each turn raised an alert in both tries or in neither.
 - The rule fixed before the run allowed at most 2 false alerts in 16. The result meets it even if both unresolved alerts were false.

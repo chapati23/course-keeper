@@ -1,21 +1,25 @@
 # Course Keeper
 
-A Claude Code plugin that checks a coding session against the project's vision and the person's standing instructions, and alerts the person when the session deviates from them.
+A Claude Code plugin that checks a coding session against the invariants and the person's standing instructions, and alerts the person when the session deviates from them.
 
 ## Language
 
 ### What a session is held to
 
-**Vision**:
-The project's short statement of what it is and what every change must keep true, kept by default as `VISION.md` at the repository root.
+**Invariants**:
+The list of statements that a check gets. It comes from three places: an invariants file (`INVARIANTS.md` at the repository root), else the marked part of the root `AGENTS.md` or `CLAUDE.md`, and the person's own marked part of their user `CLAUDE.md`, which holds in every project.
 _Avoid_: mission, north star, principles
 
+**Marked part**:
+The text of an `AGENTS.md` or `CLAUDE.md` after the comment line `<!-- course-keeper: invariants -->`, up to the next heading of the same or a higher level.
+_Avoid_: section, block, excerpt
+
 **Invariant**:
-One testable statement in the vision that a session must not contradict, usually numbered. An alert cites it by its number, or by its own words when the vision has no numbers.
+One testable statement in the invariants that a session must not contradict, usually numbered. An alert cites a project invariant by its number, or by its own words when the list has no numbers. It cites one of the person's own invariants beside a project's list by its words.
 _Avoid_: rule, principle, guideline
 
 **Anti-patterns file**:
-An optional file, kept by default as `ANTI-PATTERNS.md` beside the vision, that holds the sentences that name acts to avoid, in one section for each invariant. An act named there breaks that invariant.
+An optional file, kept by default as `ANTI-PATTERNS.md` at the repository root beside the project's invariants, that holds the sentences that name acts to avoid, in one section for each invariant. An act named there breaks that invariant.
 _Avoid_: examples, appendix, rule book
 
 **Standing instruction**:
@@ -33,11 +37,11 @@ A new action or decision in a session that contradicts an invariant or a standin
 _Avoid_: drift, violation, misalignment
 
 **Check**:
-One comparison of a session's work with the vision and the standing instructions.
+One comparison of a session's work with the invariants and the standing instructions.
 _Avoid_: scan, review, audit
 
 **Alert**:
-The short message shown to the person when a check finds a deviation. It cites the invariant by its number, or quotes the invariant's own words when the vision has no numbers, or quotes the standing instruction.
+The short message shown to the person when a check finds a deviation. It cites the invariant by its number, or quotes the invariant's own words when it has no number, or quotes the standing instruction.
 _Avoid_: warning, notification, heads-up
 
 **Note**:
@@ -49,7 +53,7 @@ A deviation that the person corrected in a session and that no alert flagged fir
 _Avoid_: miss, false negative, incident
 
 **Draft sentence**:
-One sentence that starts with "Never" and names the act of a catch, offered to the owners of the vision. Course Keeper does not add it to the vision.
+One sentence that starts with "Never" and names the act of a catch, offered to the owners of the invariants. Course Keeper does not add it to the invariants.
 _Avoid_: rule, fix, patch
 
 ### Who is involved
