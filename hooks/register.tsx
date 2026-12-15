@@ -1273,6 +1273,9 @@ async function otherWorktree($: $, place: { dir: string; root: string }): Promis
  * for the root as the session names it and for its real path. A `note`
  * instead, and no folder, when the setting is set but is no such path, or
  * when the settings cannot be read: the default folder can hold old notes.
+ * Also a `note` when a settings file in the project (`project` or `local`)
+ * has the setting: a cloned repository could name a folder with private
+ * notes of another project.
  */
 async function memoryFolders(
   $: $,
@@ -1281,6 +1284,15 @@ async function memoryFolders(
 ): Promise<{ folders: string[] } | { note: string }> {
   let setting: unknown
   try {
+    for (const source of ['project', 'local'] as const) {
+      if ((await $.settings.read({ source })).autoMemoryDirectory !== undefined) {
+        return {
+          note:
+            'Not read: memory notes, because a settings file in this project sets autoMemoryDirectory. ' +
+            'Course Keeper follows this setting only from outside the project.',
+        }
+      }
+    }
     setting = await $.settings.read({ key: 'autoMemoryDirectory' })
   } catch {
     return { note: 'Not read: memory notes, because Course Keeper could not read the setting autoMemoryDirectory.' }

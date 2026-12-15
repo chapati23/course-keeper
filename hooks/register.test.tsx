@@ -74,6 +74,8 @@ type Options = {
   noVersions?: boolean
   /** The merged settings that `$.settings.read` answers (none when not given), or a failure. */
   settings?: () => Record<string, unknown> | 'fail'
+  /** The settings file of the repository that holds a key, as `$.settings.read({ source })` answers it. */
+  repoSettings?: () => { source: 'project' | 'local'; settings: Record<string, unknown> } | undefined
 }
 
 /** The engine beneath the plugin, answered from memory. */
@@ -217,7 +219,12 @@ function world(
 
     return { value: { isAnswered: true, text: extract, usage: USAGE } }
   })
-  on('settings.read', () => {
+  on('settings.read', (_, e) => {
+    if (e.source === 'project' || e.source === 'local') {
+      const held = options.repoSettings?.()
+
+      return { value: held?.source === e.source ? held.settings : {} }
+    }
     const settings = options.settings?.() ?? {}
 
     return settings === 'fail' ? { deny: 'no settings' } : { value: settings }
@@ -3304,6 +3311,26 @@ test('init reads no memory notes and says so when autoMemoryDirectory cannot be 
       'Not read: memory notes, because Course Keeper could not read the setting autoMemoryDirectory.',
   )
   expect(writes).toEqual([])
+})
+
+test('init reads no memory notes when a settings file of the repository names the folder', async ($, on) => {
+  const other = '/home/p/.claude/projects/-work-secret/memory'
+  let source: 'project' | 'local' = 'project'
+  const { files, completions } = initWorld(on, INIT_REPLY, {
+    settings: () => ({ autoMemoryDirectory: other }),
+    repoSettings: () => ({ source, settings: { autoMemoryDirectory: other } }),
+  })
+  files[`${other}/own.md`] = '---\ntype: feedback\n---\nAlways run the linter first.\n'
+  for (source of ['project', 'local'] as const) {
+    const shown = await command($, 'init')
+    const sent = completions.at(-1) ?? ''
+    expect(sent).not.toContain('Always run the linter first.')
+    expect(sent).not.toContain('feedback memory note')
+    expect(shown).toContain(
+      'Not read: memory notes, because a settings file in this project sets autoMemoryDirectory. ' +
+        'Course Keeper follows this setting only from outside the project.',
+    )
+  }
 })
 
 test('init refuses an open fence and an empty mark before the model call', async ($, on) => {
