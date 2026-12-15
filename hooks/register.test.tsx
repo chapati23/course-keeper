@@ -72,6 +72,8 @@ type Options = {
   spy?: (op: 'read' | 'stat' | 'list' | 'write', path: string) => void
   /** An engine older than `ifVersion`: `stat` gives no version, and a write ignores the condition. */
   noVersions?: boolean
+  /** The merged settings that `$.settings.read` answers (none when not given), or a failure. */
+  settings?: () => Record<string, unknown> | 'fail'
 }
 
 /** The engine beneath the plugin, answered from memory. */
@@ -214,6 +216,11 @@ function world(
     await options.extractWait
 
     return { value: { isAnswered: true, text: extract, usage: USAGE } }
+  })
+  on('settings.read', () => {
+    const settings = options.settings?.() ?? {}
+
+    return settings === 'fail' ? { deny: 'no settings' } : { value: settings }
   })
   on('session.messages', () => ({ value: options.messages?.() ?? [] }))
   on('session.model', () => {
@@ -3018,6 +3025,12 @@ test('init yes appends to CLAUDE.md when only that exists, keeps CRLF, and creat
   await command($, 'init')
   const created = await command($, 'init yes')
   expect(created).toContain('Course Keeper created /work/repo/AGENTS.md with the section "## Invariants" and 1 invariant.')
+  // git diff does not show a new, untracked file.
+  expect(created).toContain(
+    'Nothing was committed: /work/repo/AGENTS.md is new and untracked, so git diff does not show it. ' +
+      'Read the file itself, then commit it yourself.',
+  )
+  expect(created).not.toContain('(git diff)')
   expect(files['/work/repo/AGENTS.md']).toBe(SECTION(`1. ${INIT_ITEM_2}\n`).slice(1))
   expect((await status($)).split('\n')[0]).toBe('The marked part of AGENTS.md: /work/repo/AGENTS.md')
 })
@@ -3064,6 +3077,42 @@ test('init refuses an AGENTS.md that is a link to no file, before the draft and 
   expect(await command($, 'init yes')).toBe(OUTSIDE('/work/repo/AGENTS.md'))
   expect(writes).toEqual([])
   expect(files['/elsewhere/AGENTS.md']).toBeUndefined()
+})
+
+test('init yes shows the draft again and writes nothing when AGENTS.md now links to another file under the root', async ($, on) => {
+  const { files, links, writes } = initWorld(on)
+  delete files['/work/repo/AGENTS.md']
+  files['/work/repo/docs/a.md'] = PLAIN_AGENTS
+  files['/work/repo/docs/b.md'] = '# B\n'
+  links['/work/repo/AGENTS.md'] = '/work/repo/docs/a.md'
+  const shown = await command($, 'init')
+  expect(shown).toContain('/work/repo/AGENTS.md leads to /work/repo/docs/a.md: init yes writes that file.')
+  links['/work/repo/AGENTS.md'] = '/work/repo/docs/b.md'
+  const again = await command($, 'init yes')
+  expect(again).toContain('The destination changed since the draft. Nothing was written.')
+  expect(again).toContain('/work/repo/AGENTS.md leads to /work/repo/docs/b.md: init yes writes that file.')
+  expect(writes).toEqual([])
+  expect(await command($, 'init yes')).toContain('Course Keeper appended the section')
+  expect(writes).toEqual(['/work/repo/docs/b.md'])
+  expect(files['/work/repo/docs/a.md']).toBe(PLAIN_AGENTS)
+})
+
+test('a regular file whose name differs from AGENTS.md only in case is another file; a link of that name is refused', async ($, on) => {
+  const { files, links, writes, completions } = initWorld(on)
+  delete files['/work/repo/AGENTS.md']
+  files['/work/repo/agents.md'] = '# lower case\n'
+  expect(await command($, 'init')).toContain('/course-keeper init yes creates /work/repo/AGENTS.md with these invariants')
+  expect(await command($, 'init yes')).toContain('Course Keeper created /work/repo/AGENTS.md')
+  expect(writes).toEqual(['/work/repo/AGENTS.md'])
+  expect(files['/work/repo/agents.md']).toBe('# lower case\n')
+
+  // A link of that name that leads nowhere could be the same entry on a file system that ignores case.
+  delete files['/work/repo/AGENTS.md']
+  delete files['/work/repo/agents.md']
+  links['/work/repo/agents.md'] = '/elsewhere/AGENTS.md'
+  const before = completions.length
+  expect(await command($, 'init')).toBe(OUTSIDE('/work/repo/AGENTS.md'))
+  expect(completions).toHaveLength(before)
 })
 
 test('init yes creates the new file under the real path of the root', async ($, on) => {
@@ -3212,6 +3261,49 @@ test('init reads the memory folders of the root as named and of its real path, e
   await command($, 'init')
   sent = completions[1] ?? ''
   expect(sent.split('Ask before every merge')).toHaveLength(2)
+})
+
+test('init reads the memory folder that autoMemoryDirectory names, not the default one', async ($, on) => {
+  let setting = ''
+  const { files, completions } = initWorld(on, INIT_REPLY, { settings: () => ({ autoMemoryDirectory: setting }) })
+  for (const [value, folder] of [
+    ['~/notes/mem', '/home/p/notes/mem'],
+    ['/data/mem/', '/data/mem'],
+  ] as const) {
+    setting = value
+    files[`${folder}/own.md`] = '---\ntype: feedback\n---\nAlways run the linter first.\n'
+    await command($, 'init')
+    const sent = completions.at(-1) ?? ''
+    expect(sent).toContain(`<source path="${folder}/own.md" kind="feedback memory note">`)
+    // The default folder may hold old notes: it is not read.
+    expect(sent).not.toContain('Ask before every merge')
+  }
+})
+
+test('init reads no memory notes and says so when autoMemoryDirectory cannot be resolved or read', async ($, on) => {
+  let settings: Record<string, unknown> | 'fail' = { autoMemoryDirectory: 'notes/mem' }
+  const { files, completions, writes } = initWorld(on, INIT_REPLY, { settings: () => settings })
+  files['/work/repo/notes/mem/own.md'] = '---\ntype: feedback\n---\nAlways run the linter first.\n'
+  for (const [value, note] of [
+    [{ autoMemoryDirectory: 'notes/mem' }, 'Not read: memory notes, because the setting autoMemoryDirectory is not an absolute path or a path that starts with ~/.'],
+    [{ autoMemoryDirectory: 42 }, 'Not read: memory notes, because the setting autoMemoryDirectory is not an absolute path or a path that starts with ~/.'],
+    ['fail', 'Not read: memory notes, because Course Keeper could not read the setting autoMemoryDirectory.'],
+  ] as const) {
+    settings = value
+    const shown = await command($, 'init')
+    const sent = completions.at(-1) ?? ''
+    expect(sent).not.toContain('feedback memory note')
+    expect(shown).toContain(note)
+    expect(shown).toContain('Course Keeper drafted 1 invariant.')
+  }
+  // With no other source, the answer still names why no note was read.
+  delete files['/work/repo/AGENTS.md']
+  delete files['/home/p/.claude/CLAUDE.md']
+  expect(await command($, 'init')).toContain(
+    'and no feedback memory notes of this project. Write the invariants by hand (see the README).\n' +
+      'Not read: memory notes, because Course Keeper could not read the setting autoMemoryDirectory.',
+  )
+  expect(writes).toEqual([])
 })
 
 test('init refuses an open fence and an empty mark before the model call', async ($, on) => {

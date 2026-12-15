@@ -7,7 +7,8 @@ scripted init reply drafts three items; the third quotes words that are in no so
 
 The journey proves, in one run:
 - the not-found status points to /course-keeper init;
-- init sends one request on the session's model with AGENTS.md and the feedback note, not the
+- one typed prompt shows the session's model on its main-thread request;
+- init sends one request on that same model with AGENTS.md and the feedback note, not the
   reference note; it shows two items, marks the memory note's item as private, says that
   private sources were sent, names the full path of AGENTS.md and says that one item was
   dropped;
@@ -27,8 +28,8 @@ import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib import (MARKERS, expect, has, is_messages, journey, project_files,  # noqa: E402
-                 step, unscripted)
+from lib import (MARKERS, ask, expect, has, is_main, is_messages, journey,  # noqa: E402
+                 project_files, step, unscripted)
 
 MARK = "<!-- course-keeper: invariants -->"
 AGENTS_MD = ("# Agent rules\n\nNever push to main; open a pull request.\n\n"
@@ -41,6 +42,8 @@ NOT_FOUND = ("No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your us
 POINTER = "Run /course-keeper init to draft invariants from your instruction files and memory notes."
 LAST_LINE = "To drop the draft: /course-keeper init cancel"
 NO_DRAFT = "No draft invariants wait for an answer. Run /course-keeper init first."
+PROMPT = "Say hello to the init journey."
+ANSWER = "Hello from the init journey."
 FIXTURES = {}
 
 
@@ -99,6 +102,15 @@ def init(run):
     for text in (NOT_FOUND, POINTER):
         expect(has(view, text), f"status line {text!r}", text, view)
 
+    step("1b one typed prompt shows the session's model")
+    run.reply(PROMPT, ANSWER, times=1)
+    ask(run, PROMPT, ANSWER, "main-turn")
+    mains = [r for r in run.requests() if is_main(r)]
+    expect(len(mains) == 1 and mains[0].get("model"), "one main-thread request names the model",
+           "1 request with a model", [(r["seq"], r.get("model")) for r in mains])
+    session_model = mains[0]["model"]
+    unchanged("the typed prompt")
+
     step("2 init drafts, drops the item with a false quote and writes nothing")
     run.reply(MARKERS["init"], reply, times=1)
     view = run.command("init", LAST_LINE, "init-draft")
@@ -119,8 +131,8 @@ def init(run):
     expect(AGENTS_MD in held and FEEDBACK in held, "the request holds AGENTS.md and the feedback note",
            "both texts", held[:3000])
     expect("staging host" not in held, "the request lacks the reference note", "absent", held[:3000])
-    expect("haiku" not in (sent[0].get("model") or ""), "the request goes to the session's model",
-           "not haiku", sent[0].get("model"))
+    expect(sent[0].get("model") == session_model, "the request goes to the session's model",
+           session_model, sent[0].get("model"))
     record = run.wait_store(lambda r: len((r.get("init") or {}).get("items", [])) == 2,
                             "the draft with 2 items waits in the record", save="store-draft")
     expect(record["init"]["items"][1]["kind"] == "memory", "the second item is from a memory note",

@@ -1517,6 +1517,31 @@ export function holdsQuote(text: string, quote: string): boolean {
   return wanted !== '' && collapse(text).includes(wanted)
 }
 
+/** A letter, a digit, a combining mark or an underscore: a character inside a word. */
+const WORD_CHAR = /[\p{L}\p{N}\p{M}_]/u
+
+/**
+ * True when the text holds the quote as `holdsQuote` reads it, and the quote
+ * neither begins nor ends inside a word of the text: the text's character
+ * before the match and after it is no word character (`WORD_CHAR`). A quote
+ * whose first or last character is no word character (punctuation, a
+ * backtick) may touch a word on that side. Only the init check uses this.
+ */
+export function holdsWholeQuote(text: string, quote: string): boolean {
+  const wanted = collapse(quote)
+  if (wanted === '') return false
+  const whole = collapse(text)
+  const opensWord = WORD_CHAR.test(wanted.slice(0, 1))
+  const closesWord = WORD_CHAR.test(wanted.slice(-1))
+  for (let at = whole.indexOf(wanted); at >= 0; at = whole.indexOf(wanted, at + 1)) {
+    const before = whole.slice(Math.max(0, at - 1), at)
+    const after = whole.slice(at + wanted.length, at + wanted.length + 1)
+    if (!(opensWord && WORD_CHAR.test(before)) && !(closesWord && WORD_CHAR.test(after))) return true
+  }
+
+  return false
+}
+
 /**
  * The index of the last assistant row whose text holds the quote word for
  * word, with runs of whitespace counted as one space; -1 when none does.
@@ -2401,15 +2426,17 @@ export function memoryDirName(path: string): string {
  * True when a memory note's frontmatter (the lines between a first line
  * `---` and the next `---`; a block that never closes is none) has the
  * field `type: feedback`: at the top level, or one level under a top-level
- * key `metadata:` that has no value on its own line. A line deeper down, or
- * inside another field's value (a multi-line `description`), does not count.
+ * key `metadata:` that has no value on its own line. A comment (`#` after
+ * white space) may follow the value of `type` and the key `metadata:`. A
+ * line deeper down, or inside another field's value (a multi-line
+ * `description`), does not count.
  */
 export function isFeedbackNote(text: string): boolean {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
   if (lines[0]?.trim() !== '---') return false
   const end = lines.findIndex((line, i) => i > 0 && line.trim() === '---')
   if (end < 0) return false
-  const type = /^type:\s*["']?feedback["']?\s*$/i
+  const type = /^type:\s*["']?feedback["']?(?:\s+#.*)?\s*$/i
   // The top-level key whose children follow, when it opens a mapping.
   let parent: string | undefined
   let childIndent: string | undefined
@@ -2418,8 +2445,10 @@ export function isFeedbackNote(text: string): boolean {
     const indent = /^[ \t]*/.exec(line)?.[0] ?? ''
     if (indent === '') {
       if (type.test(line)) return true
-      const field = /^([^\s:]+)\s*:\s*(.*)$/.exec(line)
-      parent = field !== null && (field[2] ?? '') === '' ? field[1]?.toLowerCase() : undefined
+      const field = /^([^\s:]+)\s*:(\s*)(.*)$/.exec(line)
+      const value = field?.[3] ?? ''
+      const isEmpty = value === '' || (field?.[2] !== '' && value.startsWith('#'))
+      parent = field !== null && isEmpty ? field[1]?.toLowerCase() : undefined
       childIndent = undefined
       continue
     }
@@ -2575,8 +2604,9 @@ export const MIN_INIT_QUOTE_WORDS = 4
 
 /**
  * The items whose quote has at least MIN_INIT_QUOTE_WORDS words and stands
- * word for word (`holdsQuote`: runs of white space count as one space) in
- * the source the item names: the source whose path is the item's source
+ * word for word (`holdsWholeQuote`: runs of white space count as one space,
+ * and the quote neither begins nor ends inside a word) in the source the item
+ * names: the source whose path is the item's source
  * exactly, else whose path reads so once `clean` (as the reply's source
  * field is read) has made it one line. Each kept item takes the kind of its
  * source. `dropped` counts the others.
@@ -2591,7 +2621,7 @@ export function checkInitItems(
       sources.find(s => s.path === item.source) ??
       sources.find(s => clean(s.path, INIT_LIMITS.source) === item.source)
     const words = item.quote.split(/\s+/).filter(word => word !== '').length
-    if (source !== undefined && words >= MIN_INIT_QUOTE_WORDS && holdsQuote(source.text, item.quote)) {
+    if (source !== undefined && words >= MIN_INIT_QUOTE_WORDS && holdsWholeQuote(source.text, item.quote)) {
       kept.push({ ...item, kind: source.kind })
     }
   }
@@ -2648,6 +2678,7 @@ export function initDraftText(draft: CourseKeeperInitDraft, notes: readonly stri
     draft.creates
       ? `/course-keeper init yes creates ${draft.path} with these invariants in a new section. Nothing is committed.`
       : `/course-keeper init yes appends these invariants to ${draft.path}, in a new section. Nothing is committed.`,
+    ...(draft.real === draft.path ? [] : [`${draft.path} leads to ${draft.real}: init yes writes that file.`]),
     ...(draft.worktree === undefined
       ? []
       : [
@@ -2714,10 +2745,12 @@ export function appendInvariants(
 
 function readInitDraft(value: unknown): CourseKeeperInitDraft | undefined {
   if (!isObject(value)) return undefined
-  const { items, draftedAt, file, path, creates, sentPrivate, worktree } = value
+  const { items, draftedAt, file, path, real, creates, sentPrivate, worktree } = value
   if (
     typeof path !== 'string' ||
     path === '' ||
+    typeof real !== 'string' ||
+    real === '' ||
     typeof sentPrivate !== 'boolean' ||
     (worktree !== undefined && typeof worktree !== 'string') ||
     !Array.isArray(items) ||
@@ -2754,6 +2787,7 @@ function readInitDraft(value: unknown): CourseKeeperInitDraft | undefined {
     draftedAt,
     file: file as CourseKeeperInitDraft['file'],
     path,
+    real,
     creates,
     sentPrivate,
     ...(worktree === undefined ? {} : { worktree }),

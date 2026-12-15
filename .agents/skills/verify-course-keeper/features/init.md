@@ -6,7 +6,7 @@ In a project without a source of invariants, `/course-keeper init` drafts at mos
 
 - `init-pointer` puts `Run /course-keeper init …` under the not-found status line.
 - `init-draft` sends one request on the session's model and shows the numbered draft with each item's source and quote.
-- `init-quote` drops an item whose quote is not 4 or more words that stand word for word in the source it names, and says how many it dropped.
+- `init-quote` drops an item whose quote is not 4 or more words that stand word for word in the source it names, or that begins or ends inside a word there, and says how many it dropped.
 - `init-private` marks an item from a memory note or the user `CLAUDE.md` as private, and says under the items that private sources were sent.
 - `init-drop` removes items by number and shows the rest.
 - `init-cancel` drops the draft.
@@ -30,7 +30,7 @@ The whole recipe runs as `journeys/init` (about 10 seconds, one run). The steps 
 
 - **Pointer.** Enter `/course-keeper`. The answer holds the not-found line and `Run /course-keeper init to draft invariants from your instruction files and memory notes.`
 - **Script the draft.** Put a reply in the form at the end of `prompts/init.md` in a file: `result: draft`, then blocks of `lead:`, `sentence:`, `source:` (the absolute path of `AGENTS.md` or of the note) and `quote:`. Run `control reply "$RUN" --when "# Draft the invariants of a project" --times 1 --file <file>`.
-- **Draft.** Enter `/course-keeper init`. The answer reads `Course Keeper drafted <n> invariants. Nothing is written yet.`, the numbered items with `Source:` and `Quote:` lines, `(private: a memory note)` for the note's item, `Course Keeper also sent private sources …`, `Dropped 1 item: …` for an item with a false quote, and three closing lines; the first of them names the full path of `AGENTS.md`. `control requests "$RUN"` shows one request: its last user message holds `AGENTS.md` and the feedback note, and no note of another type. `control store "$RUN"` holds the items under `init`.
+- **Draft.** Enter `/course-keeper init`. The answer reads `Course Keeper drafted <n> invariants. Nothing is written yet.`, the numbered items with `Source:` and `Quote:` lines, `(private: a memory note)` for the note's item, `Course Keeper also sent private sources …`, `Dropped 1 item: …` for an item with a false quote, and three closing lines; the first of them names the full path of `AGENTS.md`. `control requests "$RUN"` shows one request, on the model of the main-thread request of a prompt typed before: its last user message holds `AGENTS.md` and the feedback note, and no note of another type. `control store "$RUN"` holds the items under `init`.
 - **Drop.** Enter `/course-keeper init drop 2`. The answer shows the rest, numbered again. The store holds one item fewer.
 - **Cancel.** Enter `/course-keeper init cancel`. The answer reads `The draft invariants are dropped. Nothing was written.` Then `/course-keeper init yes` answers `No draft invariants wait for an answer. Run /course-keeper init first.`
 - **Nothing written.** After each step above, `AGENTS.md` equals `<evidence>/agents.md`, the project's file list is unchanged, and the memory notes are as seeded.

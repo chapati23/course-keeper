@@ -2440,7 +2440,7 @@ describe('/course-keeper init', () => {
   const MARK = '<!-- course-keeper: invariants -->'
   const NOTE = '---\nname: no-push\nmetadata:\n  type: feedback\n---\nNever push to main; open a pull request.\n'
   const ITEM = { lead: 'Main changes only through a pull request.', sentence: 'Never push a commit to main.', source: '/r/AGENTS.md', quote: 'never push to main', kind: 'project' as const }
-  const DRAFT = { items: [ITEM, { ...ITEM, lead: 'Merges need the owner.', sentence: 'Never merge a pull request without approval.', source: '/h/.claude/projects/-r/memory/merge.md', quote: 'ask before merge', kind: 'memory' as const }], draftedAt: 1, file: 'AGENTS.md' as const, path: '/r/AGENTS.md', creates: false, sentPrivate: true }
+  const DRAFT = { items: [ITEM, { ...ITEM, lead: 'Merges need the owner.', sentence: 'Never merge a pull request without approval.', source: '/h/.claude/projects/-r/memory/merge.md', quote: 'ask before merge', kind: 'memory' as const }], draftedAt: 1, file: 'AGENTS.md' as const, path: '/r/AGENTS.md', real: '/r/AGENTS.md', creates: false, sentPrivate: true }
 
   test('the memory folder of a project replaces every character that is not a letter or a digit with "-"', () => {
     expect(memoryDirName('/Users/p/code/agent-skills')).toBe('-Users-p-code-agent-skills')
@@ -2460,6 +2460,16 @@ describe('/course-keeper init', () => {
     expect(isFeedbackNote('---\ndescription: |\n  Notes.\n  type: feedback\ntype: reference\n---\n')).toBe(false)
     expect(isFeedbackNote('---\ndescription: A note\n  type: feedback\n---\n')).toBe(false)
     expect(isFeedbackNote('---\nmetadata:\n  extra:\n    type: feedback\n---\n')).toBe(false)
+  })
+
+  test('an inline comment after the value of type, or after metadata:, keeps a feedback note', () => {
+    expect(isFeedbackNote('---\ntype: feedback # recurring correction\n---\n')).toBe(true)
+    expect(isFeedbackNote('---\nmetadata: # the nested fields\n  type: feedback\n---\n')).toBe(true)
+    expect(isFeedbackNote('---\nmetadata:\t# c\n  type: "feedback"  # c\n---\n')).toBe(true)
+    // Without a space before it, # is part of the value: no comment.
+    expect(isFeedbackNote('---\ntype: feedback#x\n---\n')).toBe(false)
+    expect(isFeedbackNote('---\nmetadata:#x\n  type: feedback\n---\n')).toBe(false)
+    expect(isFeedbackNote('---\ntype: reference # feedback\n---\n')).toBe(false)
   })
 
   test('the material holds each source in a source element, cut to its share, and names what was cut or left out', () => {
@@ -2557,6 +2567,25 @@ describe('/course-keeper init', () => {
     expect(checked.kept.map(item => [item.lead, item.kind])).toEqual([['A.', 'project'], ['D.', 'memory']])
   })
 
+  test('an init quote that begins or ends inside a word of the source is no quote; one at punctuation or a backtick is', () => {
+    const text = 'Do not log inputs. Never push to `main`directly, (ever) on a Friday.'
+    const sources = [{ path: '/r/AGENTS.md', kind: 'project' as const, text }]
+    const item = (quote: string) => ({ lead: 'A.', sentence: 'Never a.', source: '/r/AGENTS.md', quote })
+    const kept = (quote: string) => checkInitItems([item(quote)], sources).kept.length === 1
+    expect(kept('Do not log in')).toBe(false)
+    expect(kept('o not log inputs.')).toBe(false)
+    expect(kept('Do not log inputs.')).toBe(true)
+    expect(kept('Do not log inputs')).toBe(true)
+    // A quote that ends with a backtick, or begins with punctuation, stays valid next to a letter.
+    expect(kept('Never push to `main`')).toBe(true)
+    expect(kept('Never push to `main`directly,')).toBe(true)
+    expect(kept('ver) on a Friday.')).toBe(false)
+    expect(kept('(ever) on a Friday.')).toBe(true)
+    expect(kept('(ever) on a Fri')).toBe(false)
+    // The learn step and the checks keep the plain substring rule.
+    expect(holdsQuote(text, 'Do not log in')).toBe(true)
+  })
+
   test('a quote of fewer than 4 words is no quote, and a source path keeps its double spaces', () => {
     const sources = [{ path: '/r/my  app/AGENTS.md', kind: 'project' as const, text: 'Never push to main, ever.' }]
     const parsed = parseInitReply('result: draft\nlead: A.\nsentence: Never a.\nsource: /r/my  app/AGENTS.md\nquote: "Never push to main"')
@@ -2587,6 +2616,12 @@ describe('/course-keeper init', () => {
     ].join('\n'))
     expect(initDraftText({ ...DRAFT, items: [ITEM], creates: true })).toContain('/course-keeper init yes creates /r/AGENTS.md with these invariants')
     expect(initDraftText({ ...DRAFT, items: [ITEM], sentPrivate: false })).not.toContain('also sent private sources')
+    // A link: the draft names the real path that init yes writes, too.
+    expect(initDraftText({ ...DRAFT, real: '/r/docs/agents.md' })).toContain(
+      '/course-keeper init yes appends these invariants to /r/AGENTS.md, in a new section. Nothing is committed.\n' +
+        '/r/AGENTS.md leads to /r/docs/agents.md: init yes writes that file.',
+    )
+    expect(initDraftText(DRAFT)).not.toContain('leads to')
     expect(initDraftText({ ...DRAFT, worktree: '/w' })).toContain(
       'This session works in the worktree /w, but /r/AGENTS.md is in the main working tree. ' +
         'If the main working tree must stay clean, move the change to a branch after init yes.',
@@ -2640,6 +2675,8 @@ describe('/course-keeper init', () => {
   test('the record keeps a valid init draft and drops a broken one', () => {
     expect(normalizeRecord({ ...emptyRecord(), init: DRAFT }).init).toEqual(DRAFT)
     expect(normalizeRecord({ ...emptyRecord(), init: { ...DRAFT, items: [] } }).init).toBeUndefined()
+    expect(normalizeRecord({ ...emptyRecord(), init: { ...DRAFT, real: '' } }).init).toBeUndefined()
+    expect(normalizeRecord({ ...emptyRecord(), init: { ...DRAFT, real: undefined } }).init).toBeUndefined()
     expect(normalizeRecord({ ...emptyRecord(), init: { ...DRAFT, items: [{ ...ITEM, kind: 'other' }] } }).init).toBeUndefined()
     expect(normalizeRecord({ ...emptyRecord(), init: { ...DRAFT, items: Array(11).fill(ITEM) } }).init).toBeUndefined()
     expect(withoutInit(normalizeRecord({ ...emptyRecord(), init: DRAFT })).init).toBeUndefined()

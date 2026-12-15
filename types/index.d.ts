@@ -108,6 +108,12 @@ export type CourseKeeperInitDraft = {
   file: 'AGENTS.md' | 'CLAUDE.md'
   /** That file's full path, as the draft shows it. */
   path: string
+  /**
+   * Where `init yes` writes, every link followed: the file's real path, or
+   * for a new file its path under the real path of the root. The draft names
+   * it when it differs from `path`.
+   */
+  real: string
   /** True when that file did not exist then, so `init yes` would create it. */
   creates: boolean
   /** True when a private source (a memory note or the user CLAUDE.md) was sent. */

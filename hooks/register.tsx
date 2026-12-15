@@ -1170,16 +1170,21 @@ function appendRefusalText(path: string, refusal: 'fence' | 'readback', command:
 }
 
 /**
- * Whether the folder `dir` lists an entry named `name` (letter case
- * ignored, as on a file system that ignores it), as the entry stands: a
- * symbolic link that leads nowhere is listed too. `unknown` when the folder
- * cannot be listed.
+ * Whether the folder `dir` lists an entry named `name`, as the entry stands:
+ * a symbolic link that leads nowhere is listed too. A name that differs only
+ * in letter case counts only when it is a symbolic link, which on a file
+ * system that ignores case can be this entry. On a file system that heeds
+ * case, a regular file of that name is another file. `unknown` when the
+ * folder cannot be listed.
  */
 async function listedEntry($: $, dir: string, name: string): Promise<'present' | 'absent' | 'unknown'> {
   try {
     const entries = await $.fs.list(dir)
+    const isListed = entries.some(
+      entry => entry.name === name || (entry.isLink && entry.name.toLowerCase() === name.toLowerCase()),
+    )
 
-    return entries.some(entry => entry.name.toLowerCase() === name.toLowerCase()) ? 'present' : 'absent'
+    return isListed ? 'present' : 'absent'
   } catch {
     return 'unknown'
   }
@@ -1262,12 +1267,57 @@ async function otherWorktree($: $, place: { dir: string; root: string }): Promis
 }
 
 /**
+ * The folders of the project's memory notes: the folder that the setting
+ * autoMemoryDirectory names (an absolute path, or a path that starts with
+ * `~/`, under HOME), else `<config>/projects/<memoryDirName(dir)>/memory`
+ * for the root as the session names it and for its real path. A `note`
+ * instead, and no folder, when the setting is set but is no such path, or
+ * when the settings cannot be read: the default folder can hold old notes.
+ */
+async function memoryFolders(
+  $: $,
+  place: { dir: string; root: string },
+  config: string | undefined,
+): Promise<{ folders: string[] } | { note: string }> {
+  let setting: unknown
+  try {
+    setting = await $.settings.read({ key: 'autoMemoryDirectory' })
+  } catch {
+    return { note: 'Not read: memory notes, because Course Keeper could not read the setting autoMemoryDirectory.' }
+  }
+  if (setting === undefined) {
+    if (config === undefined) return { folders: [] }
+
+    // Claude Code names the folder after the project path; the real path is
+    // read too, in case the session names the root through a link.
+    return { folders: [...new Set([place.dir, place.root])].map(dir => `${config}/projects/${memoryDirName(dir)}/memory`) }
+  }
+  const unresolved = {
+    note: 'Not read: memory notes, because the setting autoMemoryDirectory is not an absolute path or a path that starts with ~/.',
+  }
+  if (typeof setting !== 'string') return unresolved
+  let folder: string
+  if (setting.startsWith('/')) {
+    folder = setting
+  } else if (setting.startsWith('~/')) {
+    const home = await $.env.get('HOME').catch(() => undefined)
+    if (home === undefined || home === '') {
+      return { note: 'Not read: memory notes, because the setting autoMemoryDirectory starts with ~/ and HOME is not set.' }
+    }
+    folder = `${home.replace(/\/+$/, '')}/${setting.slice(2)}`
+  } else {
+    return unresolved
+  }
+
+  return { folders: [folder.replace(/\/+$/, '') || '/'] }
+}
+
+/**
  * What `/course-keeper init` drafts from, in this order: the root AGENTS.md
  * and CLAUDE.md (each a regular file under the root), the feedback memory
- * notes of the project (`<config>/projects/<memoryDirName(dir)>/memory/*.md`
- * for the root as the session names it and for its real path, both when both
- * exist; in each folder the first MAX_INIT_NOTES by name, each at most
- * MAX_INIT_NOTE_BYTES), and the user CLAUDE.md. Each real file is sent once:
+ * notes of the project (`*.md` in each folder of `memoryFolders`; in each
+ * folder the first MAX_INIT_NOTES by name, each at most MAX_INIT_NOTE_BYTES),
+ * and the user CLAUDE.md. Each real file is sent once:
  * a file that a link leads to, or that an earlier source already is, is
  * left out. `notes` names each source that was left out for its size or a
  * failed read.
@@ -1291,11 +1341,9 @@ async function initSources(
     }
   }
   const config = await configDir($)
-  if (config === undefined) return { sources, notes }
-  // Claude Code names the folder after the project path; the real path is
-  // read too, in case the session names the root through a link.
-  for (const dir of new Set([place.dir, place.root])) {
-    const memory = `${config}/projects/${memoryDirName(dir)}/memory`
+  const folders = await memoryFolders($, place, config)
+  if ('note' in folders) notes.push(folders.note)
+  for (const memory of 'note' in folders ? [] : folders.folders) {
     let entries
     try {
       entries = await $.fs.list(memory)
@@ -1325,6 +1373,7 @@ async function initSources(
       }
     }
   }
+  if (config === undefined) return { sources, notes }
   const user = `${config}/CLAUDE.md`
   try {
     const stat = await $.fs.stat(user, { resolve: true })
@@ -1365,10 +1414,11 @@ async function draftInvariants($: $, id: string, started: number): Promise<strin
   }
   const found = await initSources($, place)
   if (found.sources.length === 0) {
-    return (
+    return [
       'Course Keeper found nothing to draft from: no AGENTS.md or CLAUDE.md at the root, no user CLAUDE.md, ' +
-      'and no feedback memory notes of this project. Write the invariants by hand (see the README).'
-    )
+        'and no feedback memory notes of this project. Write the invariants by hand (see the README).',
+      ...found.notes,
+    ].join('\n')
   }
   const material = initMaterial(found.sources)
   const notes = [
@@ -1406,6 +1456,7 @@ async function draftInvariants($: $, id: string, started: number): Promise<strin
     draftedAt: await $.clock.now(),
     file: target.name,
     path: target.path,
+    real: target.real ?? target.create,
     creates: target.real === undefined,
     sentPrivate: found.sources.some(s => s.kind !== 'project' && !material.skipped.includes(s.path)),
     ...(worktree === undefined ? {} : { worktree }),
@@ -1425,11 +1476,20 @@ async function draftInvariants($: $, id: string, started: number): Promise<strin
 
 /**
  * Whether the target file is still as `init yes` read it: the same text, or
- * for a new file, no entry of its name in the root. A Claude Code without
- * conditional writes has only this check, so it runs right before the write.
+ * for a new file, no entry of its name in the root and nothing that `stat`
+ * finds at its path (on a file system that ignores case, a file whose name
+ * differs only in case). A Claude Code without conditional writes has only
+ * this check, so it runs right before the write.
  */
 async function isAsRead($: $, root: string, target: InitTarget, text: string | undefined): Promise<boolean> {
-  if (target.real === undefined) return (await listedEntry($, root, target.name)) === 'absent'
+  if (target.real === undefined) {
+    if ((await listedEntry($, root, target.name)) !== 'absent') return false
+
+    return $.fs.stat(target.create).then(
+      () => false,
+      error => /ENOENT/.test(String(error)),
+    )
+  }
   try {
     return (await $.fs.read(target.real)) === text
   } catch {
@@ -1461,9 +1521,10 @@ async function writeInvariants($: $, id: string): Promise<string> {
   const target = await initTarget($, place)
   if ('refusal' in target) return target.refusal
   const creates = target.real === undefined
-  if (target.path !== draft.path || creates !== draft.creates) {
+  const real = target.real ?? target.create
+  if (target.path !== draft.path || real !== draft.real || creates !== draft.creates) {
     // The person confirmed another destination: show the draft again with this one.
-    const moved = { ...draft, file: target.name, path: target.path, creates }
+    const moved = { ...draft, file: target.name, path: target.path, real, creates }
     await change($, id, r => (r.init?.draftedAt === draft.draftedAt ? { ...r, init: moved } : r))
     await saving
 
@@ -1513,10 +1574,16 @@ async function writeInvariants($: $, id: string): Promise<string> {
   }
 
   return [
-    text === undefined
-      ? `Course Keeper created ${target.path} with the section "## Invariants" and ${count}.`
-      : `Course Keeper appended the section "## Invariants" with ${count} to ${target.path}.`,
-    'Nothing was committed: read the change (git diff) and commit it yourself.',
+    ...(text === undefined
+      ? [
+          `Course Keeper created ${target.path} with the section "## Invariants" and ${count}.`,
+          `Nothing was committed: ${target.path} is new and untracked, so git diff does not show it. ` +
+            'Read the file itself, then commit it yourself.',
+        ]
+      : [
+          `Course Keeper appended the section "## Invariants" with ${count} to ${target.path}.`,
+          'Nothing was committed: read the change (git diff) and commit it yourself.',
+        ]),
     'The rules that the invariants came from still stand where they were, also in this file. Course Keeper changed no other text.',
     'The checks now read this marked part. /course-keeper shows it.',
     ...worktreeLine,
