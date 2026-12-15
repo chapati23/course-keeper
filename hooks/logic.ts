@@ -986,24 +986,27 @@ function visionAtStart(names: FileNames): string {
   return names.isMarked === true ? names.vision.charAt(0).toUpperCase() + names.vision.slice(1) : names.vision
 }
 
-const INVARIANTS_MARK = /^[ \t]*<!-- course-keeper: invariants -->[ \t]*$/
+const INVARIANTS_MARK = /^ {0,3}<!-- course-keeper: invariants -->[ \t]*$/
 const ATX_HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/
 
 /**
  * The marked part of an instruction file such as AGENTS.md: the text after
  * the first line that is the comment `<!-- course-keeper: invariants -->`
- * alone (spaces and tabs around it allowed, lower case). It runs up to the
+ * alone (lower case; up to three spaces before it, as before an ATX
+ * heading, and spaces and tabs after it). It runs up to the
  * next ATX heading whose level is the same as or higher than that of the
  * nearest ATX heading above the mark, not including that heading; with no
  * heading above the mark, to the end of the text. A mark or a heading inside
- * a fenced code block does not count, and only the first mark counts. The
+ * a fenced code block does not count; here a fence line opens or closes a
+ * block at any indent (`fencedLines` with `anyIndent`), so a fence nested
+ * in a list item counts too. Only the first mark counts. The
  * line ends stay as in the text (CRLF too). Undefined: no mark, or a part
  * that holds only white space.
  */
 export function markedPart(text: string): string | undefined {
   const lines = text.replace(/^\uFEFF/, '').split('\n')
   const bare = lines.map(line => line.replace(/\r$/, ''))
-  const fenced = fencedLines(bare)
+  const fenced = fencedLines(bare, true)
   const levelAt = (i: number): number | undefined =>
     fenced[i] ? undefined : ATX_HEADING.exec(bare[i] ?? '')?.[1]?.length
   const mark = bare.findIndex((line, i) => !fenced[i] && INVARIANTS_MARK.test(line))
@@ -1087,7 +1090,9 @@ export function antiPatternsDirective(
  * Where the anti-patterns file of a project comes from, when the vision has
  * a directive: `read` when the named file was read, `missing` when it was
  * not found, could not be read, or leads through a link to a file that
- * `isMarkdownOutsideHidden` refuses, `vision` when it is the vision itself,
+ * `isMarkdownOutsideHidden` refuses, `vision` when it is the file that
+ * holds the vision (the invariants file, or the instruction file whose
+ * marked part is the vision),
  * `refused` when the directive names no file that may be read.
  */
 export type NamedInVision = 'read' | 'missing' | 'vision' | 'refused'
@@ -1126,7 +1131,11 @@ export function statusText(
     namedInVision === 'missing'
       ? [`${names.antiPatterns}: not found or not readable${named}. ${visionAtStart(names)} alone is used.`]
       : namedInVision === 'vision'
-        ? [`${names.antiPatterns}: ${names.vision} itself${named}. No separate file is used.`]
+        ? [
+            names.isMarked === true
+              ? `${names.antiPatterns}: the instruction file that holds the marked part${named}. No anti-patterns file is used.`
+              : `${names.antiPatterns}: ${names.vision} itself${named}. No separate file is used.`,
+          ]
         : [
             ...(namedInVision === 'refused'
               ? [
@@ -1906,35 +1915,32 @@ export const PERSONAL_HEADING =
   'They have no numbers. Cite one as `invariant "<…>"` with its bold lead, or else its first sentence, copied word for word.'
 
 /**
- * The text with the number of each outer list item replaced by `- `. The
- * outer items are the numbered items (ITEM) with the least indent, as
- * `invariantTitle` finds invariant n; lines inside a fenced code block are
- * neither items nor changed, and they do not set the outer level.
+ * The text with the number of every numbered list item (ITEM), at every
+ * level, replaced by `- `, so that no number in it can look like the number
+ * of a project invariant. Lines inside a fenced code block are neither items
+ * nor changed.
  */
 export function numbersAsBullets(text: string): string {
   const lines = text.split('\n')
   const fenced = fencedLines(lines)
-  const indent = (l: string): number => /^\s*/.exec(l)?.[0].length ?? 0
-  const items = lines.filter((l, i) => !fenced[i] && ITEM.test(l))
-  if (items.length === 0) return text
-  const outer = Math.min(...items.map(indent))
 
-  return lines
-    .map((l, i) => (!fenced[i] && ITEM.test(l) && indent(l) === outer ? l.replace(/^(\s*)\d+[.)]\s/, '$1- ') : l))
-    .join('\n')
+  return lines.map((l, i) => (!fenced[i] && ITEM.test(l) ? l.replace(/^(\s*)\d+[.)]\s/, '$1- ') : l)).join('\n')
 }
 
 /**
- * The `{{vision}}` field of a project with the person's own invariants beside
- * it: the project's field, a blank line, PERSONAL_HEADING, a blank line, then
- * the personal part without its leading blank lines and with its outer
- * numbers as bullets (`numbersAsBullets`), so that the model cites only the
- * project's invariants by number. Without a personal part, the field unchanged.
+ * The project's invariants with the person's own invariants beside them: the
+ * project's text, a blank line, PERSONAL_HEADING, a blank line, then the
+ * personal part without its leading blank lines and with its numbers as
+ * bullets (`numbersAsBullets`), so that the model cites only the project's
+ * invariants by number. Without a personal part, the text unchanged. The
+ * anti-patterns join (`visionField`) goes after this text, so that "the
+ * project's invariants above" in the heading block points at the project's
+ * invariants and the anti-patterns sections stay last.
  */
-export function withPersonalPart(field: string, personal: string | undefined): string {
-  if (personal === undefined) return field
+export function withPersonalPart(project: string, personal: string | undefined): string {
+  if (personal === undefined) return project
 
-  return `${field.replace(/\s+$/, '')}\n\n${PERSONAL_HEADING}\n\n${numbersAsBullets(personal.replace(/^(?:[ \t]*\r?\n)+/, ''))}`
+  return `${project.replace(/\s+$/, '')}\n\n${PERSONAL_HEADING}\n\n${numbersAsBullets(personal.replace(/^(?:[ \t]*\r?\n)+/, ''))}`
 }
 
 const ANY_HEADING = /^#{1,6}(\s|$)/
@@ -1967,15 +1973,17 @@ export function addAntiPattern(antiPatterns: string, n: number, sentence: string
 
 /**
  * For each line, true when it lies in a fenced code block (``` or ~~~, up to
- * three spaces in), the fence lines included. A block closes at a line of
- * the same fence character, at least as long, and nothing else; one that
- * never closes runs to the end.
+ * three spaces in; at any indent of spaces and tabs with `anyIndent`), the
+ * fence lines included. A block closes at a line of the same fence
+ * character, at least as long, and nothing else; one that never closes runs
+ * to the end.
  */
-export function fencedLines(lines: readonly string[]): boolean[] {
+export function fencedLines(lines: readonly string[], anyIndent = false): boolean[] {
   let fence: string | undefined
+  const opening = anyIndent ? /^[ \t]*(`{3,}|~{3,})/ : /^ {0,3}(`{3,}|~{3,})/
 
   return lines.map(line => {
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    const marker = opening.exec(line)?.[1]
     if (fence === undefined) {
       if (marker === undefined) return false
       fence = marker

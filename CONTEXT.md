@@ -11,7 +11,7 @@ The list of statements that a check gets. It comes from three places: an invaria
 _Avoid_: mission, north star, principles
 
 **Marked part**:
-The text of an `AGENTS.md` or `CLAUDE.md` after the comment line `<!-- course-keeper: invariants -->`, up to the next heading of the same or a higher level.
+The text of an `AGENTS.md` or `CLAUDE.md` after the comment line `<!-- course-keeper: invariants -->` (at most three spaces before it), up to the next heading of the same or a higher level.
 _Avoid_: section, block, excerpt
 
 **Invariant**:

@@ -87,6 +87,8 @@ function world(
   }
   // Symbolic links: a path, or a folder above it, and where it leads.
   const links: Record<string, string> = {}
+  // Real paths that exist but cannot be read.
+  const unreadable = new Set<string>()
   const resolve = (path: string): string => {
     for (const [from, to] of Object.entries(links)) {
       if (path === from || path.startsWith(`${from}/`)) return resolve(to + path.slice(from.length))
@@ -116,6 +118,7 @@ function world(
     if (e.path.endsWith('/prompts/learn.md')) return { value: LEARN_TEMPLATE }
     if (e.path.endsWith('/prompts/excerpt-head.md')) return { value: EXCERPT_HEAD }
     if (e.path.endsWith('/.claude-plugin/plugin.json')) return { value: '{"version":"0.1.0"}' }
+    if (unreadable.has(resolve(e.path))) return { deny: 'EACCES' }
     const text = files[resolve(e.path)]
 
     return text === undefined ? { deny: 'no such file' } : { value: text }
@@ -194,7 +197,7 @@ function world(
     return { value: undefined }
   })
 
-  return { clock, forks, submitted, files, links, toasts, completions, notified, models }
+  return { clock, forks, submitted, files, links, unreadable, toasts, completions, notified, models }
 }
 
 async function personTypes($: Engine, text: string) {
@@ -2429,6 +2432,53 @@ test(
   },
 )
 
+test('an invariants file that cannot be read gives way to the marked part of AGENTS.md, then of CLAUDE.md', async ($, on) => {
+  const { forks, files, unreadable } = world(on, () => 'verdict: none')
+  files['/work/repo/AGENTS.md'] = AGENTS
+  files['/work/repo/CLAUDE.md'] = `${MARK}\n1. Claude rule.\n`
+  unreadable.add('/work/repo/INVARIANTS.md')
+
+  expect((await status($)).split('\n')[0]).toBe('The marked part of AGENTS.md: /work/repo/AGENTS.md')
+  await command($, 'check')
+  expect(forks[0]).toContain(`Vision:\n${MARKED_PART}\nInstructions:`)
+
+  unreadable.add('/work/repo/AGENTS.md')
+  expect((await status($)).split('\n')[0]).toBe('The marked part of CLAUDE.md: /work/repo/CLAUDE.md')
+  await command($, 'check')
+  expect(forks[1]).toContain('Vision:\n1. Claude rule.\n')
+})
+
+test('a directive in the marked part that names AGENTS.md itself uses no anti-patterns file, and the status says so', async ($, on) => {
+  const { forks, files } = world(on, () => 'verdict: none')
+  delete files['/work/repo/INVARIANTS.md']
+  files['/work/repo/AGENTS.md'] = AGENTS.replace(`${MARK}\n`, `${MARK}\n<!-- course-keeper: anti-patterns = AGENTS.md -->\n`)
+  files['/work/repo/ANTI-PATTERNS.md'] = ANTI_PATTERNS
+
+  expect(await status($)).toContain(
+    'The marked part of AGENTS.md: /work/repo/AGENTS.md\n' +
+      'AGENTS.md: the instruction file that holds the marked part (named in the marked part of AGENTS.md). ' +
+      'No anti-patterns file is used.\nChecks:',
+  )
+  await command($, 'check')
+  expect(forks[0]).not.toContain('# Anti-patterns:')
+  expect(forks[0]).not.toContain('Run make.')
+})
+
+test(
+  'an antiPatternsFile setting that names AGENTS.md uses no anti-patterns file beside its marked part',
+  { options: { antiPatternsFile: 'AGENTS.md' } },
+  async ($, on) => {
+    const { forks, files } = world(on, () => 'verdict: none')
+    delete files['/work/repo/INVARIANTS.md']
+    files['/work/repo/AGENTS.md'] = AGENTS
+
+    expect(await status($)).toMatch(/^The marked part of AGENTS\.md: \/work\/repo\/AGENTS\.md\nChecks:/)
+    await command($, 'check')
+    expect(forks[0]).toContain(`Vision:\n${MARKED_PART}\nInstructions:`)
+    expect(forks[0]).not.toContain('Run make.')
+  },
+)
+
 test('the anti-patterns file beside AGENTS.md joins its marked part, and a directive in the part names it', async ($, on) => {
   const { forks, files } = world(on, () => 'verdict: none')
   delete files['/work/repo/INVARIANTS.md']
@@ -2509,7 +2559,7 @@ const PERSONAL_FIELD =
   "## The person's own invariants\n\n" +
   "The invariants below are the person's own. They hold in every project, beside the project's invariants above. " +
   'They have no numbers. Cite one as `invariant "<…>"` with its bold lead, or else its first sentence, copied word for word.\n\n' +
-  '- **Never push to main.** Ask first.\n   1. Even for a typo.\n- Write the tests first.\n\n'
+  '- **Never push to main.** Ask first.\n   - Even for a typo.\n- Write the tests first.\n\n'
 
 test('the user CLAUDE.md is in CLAUDE_CONFIG_DIR when it is set', async ($, on) => {
   const { forks, files } = world(on, () => 'verdict: none', 'none', {
@@ -2627,7 +2677,18 @@ test('the personal part alone is the vision: check, extract, compaction and lear
   )
 })
 
-test('beside a project source, the personal part follows the project field as bullets under its heading', async ($, on) => {
+test('when repo() fails, there is no project source, and the personal part alone is the vision', async ($, on) => {
+  const { forks, files } = world(on, () => 'verdict: none', 'none', { env: HOME, repo: () => 'fail' })
+  files['/work/repo/AGENTS.md'] = AGENTS
+  files['/home/p/.claude/CLAUDE.md'] = USER_CLAUDE
+
+  expect(await status($)).toMatch(/^The marked part of your user CLAUDE\.md: \/home\/p\/\.claude\/CLAUDE\.md\nChecks: on/)
+  await command($, 'check')
+  expect(forks[0]).toContain(`Vision:\n${PERSONAL}\n\nInstructions:`)
+  expect(forks[0]).not.toContain('One service sets every price')
+})
+
+test('beside a project source, the personal part follows the project\'s invariants as bullets under its heading, before the anti-patterns', async ($, on) => {
   const { forks, files } = world(on, () => 'verdict: none', 'none', { env: HOME })
   files['/home/p/.claude/CLAUDE.md'] = USER_CLAUDE
   files['/work/repo/ANTI-PATTERNS.md'] = ANTI_PATTERNS
@@ -2638,10 +2699,10 @@ test('beside a project source, the personal part follows the project field as bu
   await command($, 'check')
   expect(forks[0]).toBe(
     'Vision:\n# Example\n\n1. One service sets every price.\n\n' +
+      `${PERSONAL_FIELD.trimEnd()}\n\n` +
       '# Anti-patterns: acts that break the invariants above\n' +
       'The number of each section below is the number of the invariant it belongs to, ' +
       `and an act named in a section is a deviation from that invariant.\n\n${ANTI_PATTERNS}\n` +
-      `${PERSONAL_FIELD}\n` +
       'Instructions:\nNone listed. Use what the person said in this session.\nAlerts:\nNone.\n',
   )
 })
@@ -2684,7 +2745,7 @@ test('beside a project source, numbers name the project\'s invariants and quoted
   expect(await status($)).toContain('verdict: deviation (invariant "Never push to main"), already shown.')
 })
 
-test('beside a project source, learn reads numbers from the project text and tests with the personal part', async ($, on) => {
+test('beside a project source, learn gets the project\'s invariants only, without the personal part', async ($, on) => {
   const { forks, completions, files } = world(on, learnFork(), 'none', {
     env: HOME,
     messages: () => ROWS,
@@ -2695,12 +2756,17 @@ test('beside a project source, learn reads numbers from the project text and tes
   files['/home/p/.claude/CLAUDE.md'] = USER_CLAUDE
 
   expect(await command($, 'learn')).toBe(SHOWN)
-  expect(forks[0]).toContain(`Vision to learn: # Example\n\n1. One service sets every price.\n\n${PERSONAL_FIELD}`)
+  expect(forks[0]).toContain(`Vision to learn: ${VISION}`)
+  expect(forks[0]).not.toContain("The person's own invariants")
+  expect(forks[0]).not.toContain('Never push to main')
   const report = await command($, 'learn yes')
   expect(report).toContain('Draft sentence for INVARIANTS.md, invariant 1:')
-  // Every excerpt check, with and without the sentence, holds the personal part.
+  // No excerpt check, with or without the sentence, holds the personal part.
   expect(completions.length).toBeGreaterThan(0)
-  for (const prompt of completions) expect(prompt).toContain(PERSONAL_FIELD)
+  for (const prompt of completions) {
+    expect(prompt).not.toContain("The person's own invariants")
+    expect(prompt).not.toContain('Never push to main')
+  }
   const verify = completions.find(p => p.includes(SENTENCE))
-  expect(verify).toContain(`1. One service sets every price.\n   ${SENTENCE}\n\n${PERSONAL_FIELD}`)
+  expect(verify).toContain(`1. One service sets every price.\n   ${SENTENCE}\n`)
 })

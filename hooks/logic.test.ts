@@ -1938,9 +1938,9 @@ describe('the configured file names', () => {
       '../INVARIANTS.md',
       'docs/../../INVARIANTS.md',
       'docs/..',
-      'VISION\u0000.md',
+      'RULES\u0000.md',
       'docs/\tINVARIANTS.md',
-      'VISION\u007f.md',
+      'RULES\u007f.md',
       'a'.repeat(201),
     ]) {
       expect(fileName(bad, 'fallback.md')).toBe('fallback.md')
@@ -1956,9 +1956,9 @@ describe('the configured file names', () => {
       vision: 'course.md',
       antiPatterns: 'ANTI-PATTERNS.md',
     })
-    expect(fileNames({ antiPatternsFile: 'vision.md' })).toEqual({
+    expect(fileNames({ antiPatternsFile: 'avoid.md' })).toEqual({
       vision: 'INVARIANTS.md',
-      antiPatterns: 'vision.md',
+      antiPatterns: 'avoid.md',
     })
   })
 
@@ -2274,6 +2274,25 @@ describe('the marked part of an instruction file', () => {
     )
   })
 
+  test('a fence nested in a list item, at any indent, opens and closes a fenced block', () => {
+    // A mark inside an indented fence does not count.
+    expect(markedPart(['- Example:', '    ```', MARK, '    ```', '1. One.'].join('\n'))).toBeUndefined()
+    expect(markedPart(['- Example:', '\t~~~', MARK, '\t~~~', '1. One.'].join('\n'))).toBeUndefined()
+    // A heading inside an indented fence does not end the part.
+    expect(
+      markedPart(['## Rules', MARK, '1. One.', '    ```', '## Not a heading', '    ```', '2. Two.', '## Build'].join('\n')),
+    ).toBe('1. One.\n    ```\n## Not a heading\n    ```\n2. Two.\n')
+  })
+
+  test('the mark line starts within the first three columns, as an ATX heading does', () => {
+    expect(markedPart(`   ${MARK}\n1. One.\n`)).toBe('1. One.\n')
+    expect(markedPart(`    ${MARK}\n1. One.\n`)).toBeUndefined()
+    expect(markedPart(`\t${MARK}\n1. One.\n`)).toBeUndefined()
+    expect(markedPart(` \t${MARK}\n1. One.\n`)).toBeUndefined()
+    // An indented code block that holds the mark, then a real mark.
+    expect(markedPart(`Intro.\n\n    ${MARK}\n\n${MARK}\n1. One.\n`)).toBe('1. One.\n')
+  })
+
   test('only the first mark counts', () => {
     expect(markedPart(`## A\n${MARK}\n1. One.\n${MARK}\n2. Two.\n## B\n${MARK}\n3. Three.\n`)).toBe(
       `1. One.\n${MARK}\n2. Two.\n`,
@@ -2326,6 +2345,15 @@ describe('the marked part of an instruction file', () => {
         'The marked part of AGENTS.md alone is used.',
     )
   })
+
+  test('a directive in the marked part that names the instruction file itself: no anti-patterns file, and the status says so', () => {
+    const names = { ...markedNames(fileNames({}), 'AGENTS.md'), antiPatterns: 'AGENTS.md' }
+    expect(statusText(emptyRecord(), '/r/AGENTS.md', undefined, names, 'vision')).toContain(
+      'The marked part of AGENTS.md: /r/AGENTS.md\n' +
+        'AGENTS.md: the instruction file that holds the marked part (named in the marked part of AGENTS.md). ' +
+        'No anti-patterns file is used.\nChecks:',
+    )
+  })
 })
 
 describe('the person\'s own invariants', () => {
@@ -2338,17 +2366,16 @@ describe('the person\'s own invariants', () => {
     expect(PERSONAL_HEADING).toBe(HEADING)
   })
 
-  test('the number of each outer item becomes a bullet; nested items and fenced lines stay', () => {
+  test('the number of every item becomes a bullet, at every level; fenced lines stay', () => {
     expect(numbersAsBullets('1. One.\n2) Two.\n10. Ten.\n')).toBe('- One.\n- Two.\n- Ten.\n')
     expect(numbersAsBullets('1. One.\n   1. Step one.\n   2. Step two.\n2. Two.\n')).toBe(
-      '- One.\n   1. Step one.\n   2. Step two.\n- Two.\n',
+      '- One.\n   - Step one.\n   - Step two.\n- Two.\n',
     )
-    // The outer level is the least indent of the items: here two spaces.
-    expect(numbersAsBullets('  1. One.\n    2. Inner.\n  3. Three.\n')).toBe('  - One.\n    2. Inner.\n  - Three.\n')
+    // The indent of each item stays.
+    expect(numbersAsBullets('  1. One.\n    2. Inner.\n  3. Three.\n')).toBe('  - One.\n    - Inner.\n  - Three.\n')
     expect(numbersAsBullets('1. One.\n```\n2. Not an item.\n```\n3. Three.\n')).toBe(
       '- One.\n```\n2. Not an item.\n```\n- Three.\n',
     )
-    // A fenced line does not set the outer level.
     expect(numbersAsBullets('~~~\n1. Code.\n~~~\n  1. One.\n')).toBe('~~~\n1. Code.\n~~~\n  - One.\n')
     expect(numbersAsBullets('1. One.\r\n2. Two.\r\n')).toBe('- One.\r\n- Two.\r\n')
     // Lines that are no numbered item stay as they are.

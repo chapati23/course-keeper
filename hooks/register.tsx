@@ -240,8 +240,9 @@ type Vision = {
   namedInVision?: NamedInVision
   /**
    * The marked part of the person's own CLAUDE.md, beside a project source.
-   * Only the `{{vision}}` field holds it; every reader of `text` (titles,
-   * learn places, anti-pattern sections, the status) reads the project's.
+   * Only the `{{vision}}` field of a check holds it (`fieldOf`); the learn
+   * requests (`learnFieldOf`) and every reader of `text` (titles, learn
+   * places, anti-pattern sections, the status) read the project's.
    */
   personal?: { path: string; text: string }
 }
@@ -250,8 +251,9 @@ type Vision = {
  * The vision: the project's source (`readProjectVision`) with the person's own
  * invariants (`readPersonalPart`) beside it. With only the personal part, the
  * vision is that part as it is, numbers kept, with no anti-patterns file and
- * no directive, and `names` name it (`personalNames`). Undefined when neither
- * exists: then Course Keeper sends nothing.
+ * no directive, and `names` name it (`personalNames`). So the personal part
+ * alone turns the checks on also when `repo()` fails and there is no project
+ * source. Undefined when neither exists: then Course Keeper sends nothing.
  */
 async function readVision($: $): Promise<Vision | undefined> {
   const [project, personal] = await Promise.all([readProjectVision($), readPersonalPart($)])
@@ -266,7 +268,8 @@ async function readVision($: $): Promise<Vision | undefined> {
 /**
  * The invariants file at the repository's main working tree; at the project root only
  * when the session is in no repository. When `repo()` fails, whether there
- * is a repository is unknown, and there is no vision. ANTI-PATTERNS.md in the
+ * is a repository is unknown, and there is no project source; `readVision`
+ * can still return the personal part alone. ANTI-PATTERNS.md in the
  * same directory is read too; without the invariants file it is not used.
  * The invariants file has one name: the setting's value, else INVARIANTS.md.
  * When it leads to a file under the root, that file is read, and its name is
@@ -277,8 +280,8 @@ async function readVision($: $): Promise<Vision | undefined> {
  * found, so its text never goes to a model. When both names lead to the same
  * file, it is the vision.
  *
- * Only when no invariants file is found (also with another setting): the
- * marked part (`markedPart`) of AGENTS.md at the same root, else that of
+ * Only when no invariants file is found or it cannot be read (also with
+ * another setting): the marked part (`markedPart`) of AGENTS.md at the same root, else that of
  * CLAUDE.md. Each passes the same rule as the invariants file; imports such
  * as `@AGENTS.md` are not followed. The vision is then the marked part alone,
  * at the instruction file's path, and `names` name the part (`markedNames`).
@@ -296,10 +299,18 @@ async function readProjectVision($: $): Promise<Vision | undefined> {
   const root = await realPath($, dir === '' ? '/' : dir)
   if (root === undefined) return undefined
   let real = await realFileUnder($, `${dir}/${files.vision}`, root)
-  let name: string | undefined = real === undefined ? undefined : files.vision
+  let name: string | undefined
   let text: string | undefined
   let isMarked = false
-  if (name === undefined || real === undefined) {
+  if (real !== undefined) {
+    try {
+      text = await $.fs.read(real)
+      name = files.vision
+    } catch {
+      // Unreadable: the search goes on to the marked parts.
+    }
+  }
+  if (name === undefined || real === undefined || text === undefined) {
     const marked = await readMarkedPart($, dir, root)
     if (marked === undefined) return undefined
     name = marked.name
@@ -308,14 +319,6 @@ async function readProjectVision($: $): Promise<Vision | undefined> {
     isMarked = true
   }
   const path = `${dir}/${name}`
-  if (text === undefined) {
-    try {
-      text = await $.fs.read(real)
-    } catch {
-      // Missing or unreadable.
-      return undefined
-    }
-  }
   // A refused directive names no file: the configured name stays in force.
   const directive = antiPatternsDirective(text)
   const named = directive?.kind === 'named' ? directive.name : undefined
@@ -428,9 +431,22 @@ async function realFileUnder($: $, path: string, root: string): Promise<string |
   return stat.kind === 'file' && real !== undefined && isUnderRoot(real, root) ? real : undefined
 }
 
-/** The text that fills the `{{vision}}` field of a prompt. */
+/**
+ * The text that fills the `{{vision}}` field of a check prompt: the project's
+ * invariants, the personal part beside them, then the anti-patterns join.
+ */
 function fieldOf(vision: Vision): string {
-  return withPersonalPart(visionField(vision.text, vision.antiPatterns?.text), vision.personal?.text)
+  return visionField(withPersonalPart(vision.text, vision.personal?.text), vision.antiPatterns?.text)
+}
+
+/**
+ * The `{{vision}}` field of every learn request (the draft and the excerpt
+ * checks): the project's field without the personal part, so the learn
+ * prompts get the same text as before the personal part existed. With only
+ * the personal part, `text` is that part, as for a check.
+ */
+function learnFieldOf(vision: Vision): string {
+  return visionField(vision.text, vision.antiPatterns?.text)
 }
 
 async function record($: $, id: string, outcome: string): Promise<string> {
@@ -745,7 +761,7 @@ async function learn($: $, words: string): Promise<string> {
   try {
     return verb === 'yes'
       ? await testDraft($, id, vision, started)
-      : await makeDraft($, id, fieldOf(vision), words, turn, started)
+      : await makeDraft($, id, learnFieldOf(vision), words, turn, started)
   } catch {
     return 'Course Keeper could not finish the learn step: a prompt file or a call failed.'
   } finally {
@@ -854,8 +870,9 @@ async function testDraft(
   read: Vision,
   started: number,
 ): Promise<string> {
-  // Today's vision as the prompts get it, with the anti-patterns file when there is one.
-  const vision = fieldOf(read)
+  // Today's vision as the learn prompts get it, with the anti-patterns file when
+  // there is one, without the personal part.
+  const vision = learnFieldOf(read)
   const { record: held } = await load($, id)
   const draft = held.learn
   if (draft === undefined) return NO_DRAFT
@@ -884,8 +901,6 @@ async function testDraft(
     )
   }
   const added = addDraftSentence(read.text, read.antiPatterns?.text, draft.place, draft.sentence)
-  // The sentence goes into the project's text; the personal part stays beside it.
-  const sentenceField = withPersonalPart(added.text, read.personal?.text)
   // The excerpt leaves out the middle of a long turn. When the agent's words
   // fall there, no check can see them, and no model is called. Only the
   // agent's rows count: the person can repeat the words in a message.
@@ -961,10 +976,10 @@ async function testDraft(
 
   const earlier = earlierTurns(rows, failing)
   const [verify, ...withSentence] = await Promise.all([
-    ask(failing, sentenceField),
-    ...earlier.map(turn => ask(turn, sentenceField)),
+    ask(failing, added.text),
+    ...earlier.map(turn => ask(turn, added.text)),
   ])
-  // An earlier turn's alert counts as new only when today's invariants is silent there.
+  // An earlier turn's alert counts as new only when today's invariants are silent there.
   const found = await Promise.all(
     withSentence.map(async (result, k): Promise<{ alert?: string; missing?: string }> => {
       const turn = earlier[k]

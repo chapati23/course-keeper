@@ -89,7 +89,8 @@ Notes
   - doctor expects the first status line of the source that the plugin reads
     first: INVARIANTS.md, else the marked part of AGENTS.md, else the marked part
     of the user CLAUDE.md, else the text for no source. It tells a marked file by
-    a line that is the mark alone; it does not see code fences or an empty part.
+    a line that is the mark alone, at most three spaces in; it does not see code
+    fences or an empty part.
   - reply prints "rule N". The request log names a request that the rule
     answered with the same "rule N" in its matched field.
   - Claude Code's request to name the session (its system prompt holds "You are
@@ -222,7 +223,7 @@ TITLE_REPLY = "Verification session"
 # statusText and notFoundNames in hooks/logic.ts
 NOT_FOUND_STATUS = ("No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user "
                     "CLAUDE.md found, so no checks run.")
-MARK_LINE = re.compile(r"^[ \t]*<!-- course-keeper: invariants -->[ \t]*$", re.M)  # markedPart
+MARK_LINE = re.compile(r"^ {0,3}<!-- course-keeper: invariants -->[ \t]*$", re.M)  # markedPart
 MIN_VERSION = (2, 1, 323)
 SYNTHETIC_KEY = "verification-only"
 CONTROL_PREFIX = "/_ck/"
