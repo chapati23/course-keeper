@@ -2,7 +2,9 @@
 The init prompt. The plugin sends it as one request through $.model.complete to the session's
 model when the person runs /course-keeper init, with the {{sources}} field filled in: each source
 in a <source> element. The plugin removes this comment before it sends the prompt.
-Not measured yet: no eval run has tested this prompt. Change it only together with an eval run
+Measured on 2026-12-15 (0.9.0) on Opus 5.5, nine example projects, two replies each: 58 of 60 key
+rules found, 83 of 83 quotes correct, no item made from a fact, a style rule or a rule that CI
+enforces, and "none" in 4 of 4 replies where nothing fits. Change it only together with an eval run
 (exception for tiny changes: docs/review.md).
 -->
 

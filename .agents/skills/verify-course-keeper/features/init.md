@@ -40,7 +40,7 @@ The whole recipe runs as `journeys/init` (about 10 seconds, one run). The steps 
 
 ## Gotchas
 
-- A scripted draft proves how Course Keeper checks, shows and writes the items. It does not prove that a model drafts good invariants. The init prompt is not measured.
+- A scripted draft proves how Course Keeper checks, shows and writes the items. It does not prove that a model drafts good invariants. `docs/reference.md` (Limits) says how the init prompt was tested.
 - The `source:` of a scripted item must be the exact path that the request names; read it from the request's `<source path="…">` when a run's paths differ.
 - The terminal draws `**lead**` in bold without the asterisks. Assert the words, and assert the exact file text on `AGENTS.md` itself.
 - Long paths wrap in the terminal. Assert short parts of a line, not a whole `Source:` line.
