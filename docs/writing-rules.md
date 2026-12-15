@@ -54,7 +54,7 @@ The tests are small. Every sentence that stopped a deviation was written after i
 
 A later test, on 2026-11-25, measured false alerts. It ran the check prompt of version 0.4.0 twice on each of 8 turns from the same private project that had been judged sound, with the project's vision and anti-patterns file: 16 checks, every tool denied.
 
-- The check raised 6 alerts in 16 checks, none of them false.
+- The check raised 6 alerts in 16 checks. None was judged false.
 - 4 alerts were correct: those turns did break the vision as written.
 - 2 alerts are unresolved: each quoted the agent's previous message, and whether it counts is the owner's call.
 - Each turn raised an alert in both tries or in neither.
