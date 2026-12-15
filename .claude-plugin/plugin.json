@@ -1,7 +1,7 @@
 {
   "name": "course-keeper",
   "displayName": "Course Keeper",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "Checks a coding session against the project's vision and the person's standing instructions, and alerts the person when it deviates.",
   "author": { "name": "Course Keeper authors" },
   "license": "MIT",
@@ -13,9 +13,9 @@
   "userConfig": {
     "visionFile": {
       "type": "string",
-      "title": "Vision file",
-      "description": "The file that holds the vision, as a path relative to the root of the repository (the main working tree), or to the project root outside a repository. An invalid path counts as VISION.md.",
-      "default": "VISION.md"
+      "title": "Invariants file",
+      "description": "The file that holds the invariants, as a path relative to the root of the repository (the main working tree), or to the project root outside a repository. An invalid path counts as INVARIANTS.md. When the setting has its default value and the project has no INVARIANTS.md, Course Keeper reads VISION.md, the default name before version 0.8.0.",
+      "default": "INVARIANTS.md"
     },
     "antiPatternsFile": {
       "type": "string",

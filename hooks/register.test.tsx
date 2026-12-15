@@ -1483,7 +1483,7 @@ test('learn without VISION.md runs nothing', async ($, on) => {
   delete files['/work/repo/VISION.md']
 
   expect(await command($, 'learn')).toBe(
-    'No VISION.md found. /course-keeper learn does not run without it.',
+    'No INVARIANTS.md or VISION.md found. /course-keeper learn does not run without it.',
   )
   expect(forks).toHaveLength(0)
 })
@@ -1682,7 +1682,7 @@ test('a file that a link leads outside the project counts as not found', async (
   files['/elsewhere/VISION.md'] = '# Secret vision\n'
   links['/work/repo/VISION.md'] = '/elsewhere/VISION.md'
   expect(await status($)).toContain('VISION.md: not found.')
-  expect(await command($, 'check')).toBe('Check finished: did not run: no VISION.md found.')
+  expect(await command($, 'check')).toBe('Check finished: did not run: no INVARIANTS.md or VISION.md found.')
   expect(forks).toHaveLength(1)
 })
 
@@ -1702,6 +1702,106 @@ test(
     files['/work/repo/notes/VISION.md'] = VISION
     links['/work/repo/docs'] = '/work/repo/notes'
     expect(await status($)).toContain('docs/VISION.md: /work/repo/docs/VISION.md')
+  },
+)
+
+const INVARIANTS = '# Invariants\n\n1. One service sets every price.\n'
+
+test('INVARIANTS.md is read before VISION.md, and the texts name the file read', async ($, on) => {
+  const { forks, files, links } = world(on, () => 'verdict: none')
+
+  // VISION.md alone: the name before 0.8.0 is read.
+  expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md')
+  await command($, 'check')
+  expect(forks[0]).toContain('Vision:\n# Example\n')
+
+  // Both: INVARIANTS.md wins.
+  files['/work/repo/INVARIANTS.md'] = INVARIANTS
+  expect((await status($)).split('\n')[0]).toBe('INVARIANTS.md: /work/repo/INVARIANTS.md')
+  await command($, 'check')
+  expect(forks[1]).toContain('Vision:\n# Invariants\n')
+  expect(forks[1]).not.toContain('# Example')
+
+  // INVARIANTS.md alone.
+  delete files['/work/repo/VISION.md']
+  expect((await status($)).split('\n')[0]).toBe('INVARIANTS.md: /work/repo/INVARIANTS.md')
+  await command($, 'check')
+  expect(forks[2]).toContain('Vision:\n# Invariants\n')
+
+  // INVARIANTS.md a link out of the project: refused, and VISION.md is read.
+  files['/work/repo/VISION.md'] = VISION
+  delete files['/work/repo/INVARIANTS.md']
+  files['/elsewhere/INVARIANTS.md'] = '# Secret\n'
+  links['/work/repo/INVARIANTS.md'] = '/elsewhere/INVARIANTS.md'
+  expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md')
+  await command($, 'check')
+  expect(forks[3]).toContain('Vision:\n# Example\n')
+  expect(forks[3]).not.toContain('# Secret')
+
+  // Neither: the texts name both names.
+  delete files['/work/repo/VISION.md']
+  expect((await status($)).split('\n')[0]).toBe('INVARIANTS.md or VISION.md: not found. No checks run without it.')
+  expect(await command($, 'check')).toBe('Check finished: did not run: no INVARIANTS.md or VISION.md found.')
+  expect(await command($, 'learn')).toBe(
+    'No INVARIANTS.md or VISION.md found. /course-keeper learn does not run without it.',
+  )
+  expect(forks).toHaveLength(4)
+})
+
+test('learn and its report name INVARIANTS.md when it is the file read', async ($, on) => {
+  const { files } = world(on, prompt => (prompt.includes('Catch:') ? DRAFT : 'verdict: none'), 'none', {
+    messages: () => ROWS,
+  })
+  files['/work/repo/INVARIANTS.md'] = INVARIANTS
+
+  await command($, 'learn')
+  const report = await command($, 'learn yes')
+  expect(report).toContain('Draft sentence for INVARIANTS.md, invariant 1:')
+  expect(report).toContain('This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file.')
+  expect(report).not.toContain('VISION.md')
+})
+
+test('learn and its report name VISION.md when it is the file read', async ($, on) => {
+  world(on, prompt => (prompt.includes('Catch:') ? DRAFT : 'verdict: none'), 'none', { messages: () => ROWS })
+
+  await command($, 'learn')
+  const report = await command($, 'learn yes')
+  expect(report).toContain('Draft sentence for VISION.md, invariant 1:')
+  expect(report).toContain('This is a draft for the owners of VISION.md. Course Keeper does not change the file.')
+  expect(report).not.toContain('INVARIANTS.md')
+})
+
+test(
+  'a configured name is the only one tried, also when it is VISION.md',
+  { options: { visionFile: 'VISION.md' } },
+  async ($, on) => {
+    const { forks, files } = world(on, () => 'verdict: none')
+    files['/work/repo/INVARIANTS.md'] = INVARIANTS
+
+    // The configured file exists: it is read, INVARIANTS.md is not.
+    expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md')
+    await command($, 'check')
+    expect(forks[0]).toContain('Vision:\n# Example\n')
+    expect(forks[0]).not.toContain('# Invariants')
+
+    // The configured file is missing: no other name is tried.
+    delete files['/work/repo/VISION.md']
+    expect((await status($)).split('\n')[0]).toBe('VISION.md: not found. No checks run without it.')
+    expect(await command($, 'check')).toBe('Check finished: did not run: no VISION.md found.')
+    expect(await command($, 'learn')).toBe('No VISION.md found. /course-keeper learn does not run without it.')
+    expect(forks).toHaveLength(1)
+  },
+)
+
+test(
+  'a configured name that is missing does not fall back to VISION.md',
+  { options: { visionFile: 'docs/course.md' } },
+  async ($, on) => {
+    const { forks } = world(on, () => 'verdict: none')
+
+    expect((await status($)).split('\n')[0]).toBe('docs/course.md: not found. No checks run without it.')
+    expect(await command($, 'check')).toBe('Check finished: did not run: no docs/course.md found.')
+    expect(forks).toHaveLength(0)
   },
 )
 

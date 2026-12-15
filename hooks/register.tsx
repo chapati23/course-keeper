@@ -19,6 +19,7 @@ import {
   alertHeadline,
   alertBanner,
   alertRule,
+  notFoundNames,
   plainQuote,
   retried,
   alertsOn,
@@ -65,6 +66,7 @@ import {
   stripLeadingComments,
   turnOf,
   untestedReport,
+  visionCandidates,
   visionField,
   withFinalAnswer,
   withOutcome,
@@ -89,7 +91,7 @@ const USAGE =
 let startedTurn: string | undefined
 let endedTurn: { turnId: string; answer: string } | undefined
 
-// The configured file names (VISION.md and ANTI-PATTERNS.md by default).
+// The configured file names (INVARIANTS.md and ANTI-PATTERNS.md by default).
 // `register` sets them; a change to the options reloads the module.
 let files = fileNames({})
 
@@ -224,7 +226,7 @@ async function readPrompt(
 type Vision = {
   path: string
   text: string
-  /** ANTI-PATTERNS.md beside VISION.md, when it exists and can be read. */
+  /** ANTI-PATTERNS.md beside the invariants file, when it exists and can be read. */
   antiPatterns?: { path: string; text: string }
   /** The names in force for this project: the texts shown to the person use them. */
   names: FileNames
@@ -233,11 +235,14 @@ type Vision = {
 }
 
 /**
- * VISION.md at the repository's main working tree; at the project root only
+ * The invariants file at the repository's main working tree; at the project root only
  * when the session is in no repository. When `repo()` fails, whether there
  * is a repository is unknown, and there is no vision. ANTI-PATTERNS.md in the
- * same directory is read too; without VISION.md it is not used. The vision's
- * name is the configured one. The anti-patterns name is the one the vision
+ * same directory is read too; without the invariants file it is not used.
+ * With the default setting, INVARIANTS.md is tried first and VISION.md (the
+ * default name before 0.8.0) second; another setting tries only its own name.
+ * The first name that leads to a file under the root is read, and its name is
+ * the vision name in `names`. The anti-patterns name is the one the vision
  * names in its directive, else the configured one; it is resolved at each
  * read, so it never carries over to another project. A file whose real path
  * (every link followed) is not under the root's real path counts as not
@@ -254,9 +259,17 @@ async function readVision($: $): Promise<Vision | undefined> {
   const dir = (repo === null ? await $.session.root() : repo.root).replace(/\/+$/, '')
   const root = await realPath($, dir === '' ? '/' : dir)
   if (root === undefined) return undefined
-  const path = `${dir}/${files.vision}`
-  const real = await realFileUnder($, path, root)
-  if (real === undefined) return undefined
+  let name: string | undefined
+  let real: string | undefined
+  for (const candidate of visionCandidates(files)) {
+    real = await realFileUnder($, `${dir}/${candidate}`, root)
+    if (real !== undefined) {
+      name = candidate
+      break
+    }
+  }
+  if (name === undefined || real === undefined) return undefined
+  const path = `${dir}/${name}`
   let text: string
   try {
     text = await $.fs.read(real)
@@ -267,7 +280,8 @@ async function readVision($: $): Promise<Vision | undefined> {
   // A refused directive names no file: the configured name stays in force.
   const directive = antiPatternsDirective(text)
   const named = directive?.kind === 'named' ? directive.name : undefined
-  const names = named === undefined ? files : { ...files, antiPatterns: named }
+  const found = { ...files, vision: name }
+  const names = named === undefined ? found : { ...found, antiPatterns: named }
   const from = (namedInVision: NamedInVision): Partial<Vision> =>
     directive === undefined ? {} : { namedInVision: directive.kind === 'refused' ? 'refused' : namedInVision }
   const alone: Vision = { path, text, names, ...from('missing') }
@@ -380,7 +394,7 @@ async function runCheck(
   started: number,
 ): Promise<string> {
   const vision = await readVision($)
-  if (vision === undefined) return record($, id, `did not run: no ${files.vision} found`)
+  if (vision === undefined) return record($, id, `did not run: no ${notFoundNames(files).vision} found`)
 
   const template = await readPrompt($, 'check')
   const { record: held } = await load($, id)
@@ -525,7 +539,7 @@ async function runCommand($: $, args: string): Promise<string> {
         held,
         vision?.path,
         vision?.antiPatterns?.path,
-        vision?.names ?? files,
+        vision?.names ?? notFoundNames(files),
         vision?.namedInVision,
         vision?.text,
       )
@@ -612,7 +626,7 @@ async function learn($: $, words: string): Promise<string> {
 
   const vision = await readVision($)
   if (vision === undefined) {
-    return `No ${files.vision} found. /course-keeper learn does not run without it.`
+    return `No ${notFoundNames(files).vision} found. /course-keeper learn does not run without it.`
   }
 
   // At most one learn step in flight per session, as for the check, with its

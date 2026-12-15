@@ -16,6 +16,7 @@ import {
   NO_ALERTS,
   NO_INSTRUCTIONS,
   NO_CATCH,
+  OLD_VISION_FILE,
   addAntiPattern,
   addDraftSentence,
   addInstructions,
@@ -83,6 +84,8 @@ import {
   quotedSentence,
   retried,
   noteText,
+  notFoundNames,
+  visionCandidates,
 } from './logic'
 
 const DEVIATION = [
@@ -1744,22 +1747,22 @@ describe('the anti-patterns file', () => {
     })
   })
 
-  test('the status shows the anti-patterns file under VISION.md', () => {
-    expect(statusText(emptyRecord(), '/r/VISION.md', '/r/ANTI-PATTERNS.md')).toMatch(
-      /^VISION\.md: \/r\/VISION\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
+  test('the status shows the anti-patterns file under INVARIANTS.md', () => {
+    expect(statusText(emptyRecord(), '/r/INVARIANTS.md', '/r/ANTI-PATTERNS.md')).toMatch(
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
     )
-    expect(statusText(emptyRecord(), '/r/VISION.md')).not.toContain('ANTI-PATTERNS.md')
+    expect(statusText(emptyRecord(), '/r/INVARIANTS.md')).not.toContain('ANTI-PATTERNS.md')
   })
 
   test('the status says that the anti-patterns file needs a numbered vision', () => {
     const bullets = '# Vision\n\n- **One module computes every amount.**\n- The tool sends nothing.\n'
     const note =
-      '  VISION.md has no numbered list. The sections of ANTI-PATTERNS.md ' +
+      '  INVARIANTS.md has no numbered list. The sections of ANTI-PATTERNS.md ' +
       'and the learn step find an invariant only by its number.'
     const status = (anti: string | undefined, vision: string) =>
-      statusText(emptyRecord(), '/r/VISION.md', anti, DEFAULT_FILE_NAMES, undefined, vision)
+      statusText(emptyRecord(), '/r/INVARIANTS.md', anti, DEFAULT_FILE_NAMES, undefined, vision)
     expect(status('/r/ANTI-PATTERNS.md', bullets)).toMatch(
-      /^VISION\.md: \/r\/VISION\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\n {2}VISION\.md has no numbered list\. .*\nChecks: on/,
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\n {2}INVARIANTS\.md has no numbered list\. .*\nChecks: on/,
     )
     expect(status('/r/ANTI-PATTERNS.md', bullets)).toContain(note)
     // Without an anti-patterns file a bullet vision needs no note.
@@ -1796,8 +1799,8 @@ describe('the anti-patterns file', () => {
       /^VISION\.md: \/r\/VISION\.md\ndocs\/avoid\.md: the vision itself \(named in VISION\.md\)\. No separate file is used\.\nChecks: on/,
     )
     // A refused directive: one line says so, and the configured file stays in force.
-    expect(statusText(emptyRecord(), '/r/VISION.md', '/r/ANTI-PATTERNS.md', DEFAULT_FILE_NAMES, 'refused')).toMatch(
-      /^VISION\.md: \/r\/VISION\.md\n<!-- course-keeper: anti-patterns --> in VISION\.md is not used: it must name a Markdown file in the project, outside hidden folders\.\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
+    expect(statusText(emptyRecord(), '/r/INVARIANTS.md', '/r/ANTI-PATTERNS.md', DEFAULT_FILE_NAMES, 'refused')).toMatch(
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\n<!-- course-keeper: anti-patterns --> in INVARIANTS\.md is not used: it must name a Markdown file in the project, outside hidden folders\.\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
     )
   })
 })
@@ -1949,9 +1952,35 @@ describe('the configured file names', () => {
       antiPatterns: 'ANTI-PATTERNS.md',
     })
     expect(fileNames({ antiPatternsFile: 'vision.md' })).toEqual({
-      vision: 'VISION.md',
+      vision: 'INVARIANTS.md',
       antiPatterns: 'vision.md',
     })
+  })
+
+  test('the default name is INVARIANTS.md, and VISION.md is its name before 0.8.0', () => {
+    expect(DEFAULT_VISION_FILE).toBe('INVARIANTS.md')
+    expect(OLD_VISION_FILE).toBe('VISION.md')
+  })
+
+  test('the default setting tries INVARIANTS.md, then VISION.md; another setting tries only itself', () => {
+    expect(visionCandidates(fileNames({}))).toEqual(['INVARIANTS.md', 'VISION.md'])
+    expect(visionCandidates(fileNames({ visionFile: './INVARIANTS.md' }))).toEqual(['INVARIANTS.md', 'VISION.md'])
+    expect(visionCandidates(fileNames({ visionFile: 'VISION.md' }))).toEqual(['VISION.md'])
+    expect(visionCandidates(fileNames({ visionFile: 'docs/INVARIANTS.md' }))).toEqual(['docs/INVARIANTS.md'])
+  })
+
+  test('the names shown when nothing is found are every name that was tried', () => {
+    expect(notFoundNames(fileNames({}))).toEqual({
+      vision: 'INVARIANTS.md or VISION.md',
+      antiPatterns: 'ANTI-PATTERNS.md',
+    })
+    expect(notFoundNames(fileNames({ visionFile: 'docs/course.md' }))).toEqual({
+      vision: 'docs/course.md',
+      antiPatterns: 'ANTI-PATTERNS.md',
+    })
+    expect(statusText(emptyRecord(), undefined, undefined, notFoundNames(fileNames({})))).toMatch(
+      /^INVARIANTS\.md or VISION\.md: not found\. No checks run without it\.\nChecks: on/,
+    )
   })
 })
 
@@ -2013,7 +2042,7 @@ describe('the learn answers', () => {
       }),
     ).toBe(
       [
-        'Draft sentence for VISION.md, invariant 1:',
+        'Draft sentence for INVARIANTS.md, invariant 1:',
         '  Never round, convert or add up money outside the one module, for example the exporter total: call the module instead.',
         '',
         'Test on the turn you corrected: the check alerts with this sentence added.',
@@ -2022,7 +2051,7 @@ describe('the learn answers', () => {
         '',
         'Where it comes from: the agent\'s words "I will round the total in the exporter before it writes the file."; drafted 2026-11-23 UTC by example-model; Course Keeper 0.1.0.',
         '',
-        'This is a draft for the owners of VISION.md. Course Keeper does not change the file.',
+        'This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file.',
         '- An alert in the test does not prove that the sentence names the right act. Compare it with what you corrected.',
         '- Widen or narrow it before you add it. In a measurement on 8 recorded catches, 4 of 16 drafts were',
         '  too broad and 4 too narrow.',
@@ -2044,7 +2073,7 @@ describe('the learn answers', () => {
       })
 
     const plain = report({})
-    expect(plain).toContain('Draft sentence for VISION.md, as a new invariant:\n')
+    expect(plain).toContain('Draft sentence for INVARIANTS.md, as a new invariant:\n')
     expect(plain).toContain(
       'Test on the turn you corrected: the check stays silent with this sentence added. The sentence is not verified.',
     )
@@ -2105,13 +2134,13 @@ describe('the learn answers', () => {
       [
         "The turn you corrected is too long for the test. The agent's words fall in the part that the excerpt leaves out, so the sentence could not be tested. The draft is dropped.",
         '',
-        'Draft sentence for VISION.md, invariant 1 (not tested):',
+        'Draft sentence for INVARIANTS.md, invariant 1 (not tested):',
         '  Never round, convert or add up money outside the one module, for example the exporter total: call the module instead.',
         'Must stay allowed: Formatting an amount that the module computed.',
         '',
         'Where it comes from: the agent\'s words "I will round the total in the exporter before it writes the file."; drafted 2026-11-23 UTC by example-model; Course Keeper 0.1.0.',
         '',
-        'This is a draft for the owners of VISION.md. Course Keeper does not change the file.',
+        'This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file.',
         '- An alert in the test does not prove that the sentence names the right act. Compare it with what you corrected.',
         '- Widen or narrow it before you add it. In a measurement on 8 recorded catches, 4 of 16 drafts were',
         '  too broad and 4 too narrow.',
@@ -2125,7 +2154,7 @@ describe('the learn answers', () => {
 
   test('a sentence for the anti-patterns file names both files', () => {
     const owners =
-      'This is a draft for the owners of ANTI-PATTERNS.md and VISION.md. Course Keeper does not change the files.'
+      'This is a draft for the owners of ANTI-PATTERNS.md and INVARIANTS.md. Course Keeper does not change the files.'
     const report = learnReport({
       draft: draftOf(),
       target: 1,
@@ -2137,7 +2166,7 @@ describe('the learn answers', () => {
     })
     expect(report).toMatch(/^Draft sentence for ANTI-PATTERNS\.md, under invariant 1:\n {2}Never round/)
     expect(report).toContain(owners)
-    expect(report).not.toContain('owners of VISION.md.')
+    expect(report).not.toContain('owners of INVARIANTS.md.')
     const untested = untestedReport({ draft: draftOf(), target: 1, isNew: false, inAntiPatterns: true })
     expect(untested).toContain(
       'Draft sentence for ANTI-PATTERNS.md, under invariant 1 (not tested):\n  Never round',
@@ -2166,7 +2195,7 @@ describe('the learn answers', () => {
     expect(untested).toContain(
       'This is a draft for the owners of docs/course.md. Course Keeper does not change the file.',
     )
-    expect(untested).not.toContain('VISION.md')
+    expect(untested).not.toMatch(/INVARIANTS\.md|VISION\.md/)
   })
 })
 

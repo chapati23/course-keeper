@@ -911,8 +911,13 @@ export function quotedSentence(text: string): string {
   return /[.?!]["'\u201d\u2019)\]]*$/.test(text) ? `"${text}"` : `"${text}".`
 }
 
-/** The default name of the vision file. */
-export const DEFAULT_VISION_FILE = 'VISION.md'
+/** The default name of the invariants file. */
+export const DEFAULT_VISION_FILE = 'INVARIANTS.md'
+/**
+ * The default name of the invariants file before version 0.8.0. With the
+ * default setting, it is read when the project has no INVARIANTS.md.
+ */
+export const OLD_VISION_FILE = 'VISION.md'
 /** The default name of the anti-patterns file. */
 export const DEFAULT_ANTI_PATTERNS_FILE = 'ANTI-PATTERNS.md'
 const MAX_FILE_NAME = 200
@@ -945,6 +950,21 @@ export function fileName(value: unknown, fallback: string): string {
   const kept = segments.filter(segment => segment !== '' && segment !== '.')
 
   return kept.length === 0 ? fallback : kept.join('/')
+}
+
+/**
+ * The names the invariants file is looked for under, in order. The default
+ * setting tries INVARIANTS.md, then VISION.md. Another setting tries only
+ * itself: a project that changes the name can hold a file of the default name
+ * that is about something else.
+ */
+export function visionCandidates(names: FileNames): string[] {
+  return names.vision === DEFAULT_VISION_FILE ? [DEFAULT_VISION_FILE, OLD_VISION_FILE] : [names.vision]
+}
+
+/** The names the texts show when no invariants file is found: every name tried. */
+export function notFoundNames(names: FileNames): FileNames {
+  return { ...names, vision: visionCandidates(names).join(' or ') }
 }
 
 /** The file names from the plugin's options, each one checked by `fileName`. */
