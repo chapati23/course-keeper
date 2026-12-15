@@ -86,6 +86,9 @@ import {
   noteText,
   notFoundNames,
   visionCandidates,
+  markedPart,
+  markedNames,
+  INSTRUCTION_FILES,
 } from './logic'
 
 const DEVIATION = [
@@ -1971,15 +1974,15 @@ describe('the configured file names', () => {
 
   test('the names shown when nothing is found are every name that was tried', () => {
     expect(notFoundNames(fileNames({}))).toEqual({
-      vision: 'INVARIANTS.md or VISION.md',
+      vision: 'INVARIANTS.md, VISION.md or marked part of AGENTS.md or CLAUDE.md',
       antiPatterns: 'ANTI-PATTERNS.md',
     })
     expect(notFoundNames(fileNames({ visionFile: 'docs/course.md' }))).toEqual({
-      vision: 'docs/course.md',
+      vision: 'docs/course.md or marked part of AGENTS.md or CLAUDE.md',
       antiPatterns: 'ANTI-PATTERNS.md',
     })
     expect(statusText(emptyRecord(), undefined, undefined, notFoundNames(fileNames({})))).toMatch(
-      /^INVARIANTS\.md or VISION\.md: not found\. No checks run without it\.\nChecks: on/,
+      /^INVARIANTS\.md, VISION\.md or marked part of AGENTS\.md or CLAUDE\.md: not found\. No checks run without it\.\nChecks: on/,
     )
   })
 })
@@ -2232,5 +2235,100 @@ describe('the pending draft in the record', () => {
     expect(withoutDraft(record)).toEqual(emptyRecord())
     const empty = emptyRecord()
     expect(withoutDraft(empty)).toBe(empty)
+  })
+})
+
+describe('the marked part of an instruction file', () => {
+  const MARK = '<!-- course-keeper: invariants -->'
+
+  test('AGENTS.md is looked in before CLAUDE.md', () => {
+    expect(INSTRUCTION_FILES).toEqual(['AGENTS.md', 'CLAUDE.md'])
+  })
+
+  test('no mark, or only white space after the mark, is no marked part', () => {
+    expect(markedPart('# Agents\n\nRun the tests.\n')).toBeUndefined()
+    expect(markedPart(`# Agents\n\n## Invariants\n${MARK}\n\n \t\n## Build\n1. One.\n`)).toBeUndefined()
+    expect(markedPart(`${MARK}\n`)).toBeUndefined()
+    expect(markedPart(MARK)).toBeUndefined()
+  })
+
+  test('the part runs from the line after the mark to the next heading of the same or a higher level', () => {
+    const text = ['# Agents', '', '## Invariants', MARK, '1. One.', '### Detail', '2. Two.', '', '## Build', 'Run make.'].join('\n')
+    expect(markedPart(text)).toBe('1. One.\n### Detail\n2. Two.\n\n')
+    expect(markedPart(text.replace('## Build', '# Build'))).toBe('1. One.\n### Detail\n2. Two.\n\n')
+    expect(markedPart(['### Rules', MARK, '1. One.', '## Build', '2. Two.'].join('\n'))).toBe('1. One.\n')
+    expect(markedPart(['# Rules', MARK, '1. One.', '## Sub', '2. Two.', '# Next', '3. Three.'].join('\n'))).toBe(
+      '1. One.\n## Sub\n2. Two.\n',
+    )
+    // Up to three spaces before the number signs still make a heading; a word right after them does not.
+    expect(markedPart(['## Rules', MARK, '1. One.', '#tag', '   ## Build', '2. Two.'].join('\n'))).toBe('1. One.\n#tag\n')
+  })
+
+  test('without a heading above the mark, the part runs to the end of the text', () => {
+    expect(markedPart(`Intro.\n${MARK}\n1. One.\n# Build\n2. Two.\n`)).toBe('1. One.\n# Build\n2. Two.\n')
+  })
+
+  test('a mark or a heading inside a fenced code block does not count', () => {
+    expect(markedPart(['```', MARK, '```', '1. One.'].join('\n'))).toBeUndefined()
+    expect(markedPart(['~~~~md', MARK, '~~~~', '1. One.'].join('\n'))).toBeUndefined()
+    expect(
+      markedPart(['## Rules', MARK, '1. One.', '```', '## Not a heading', '```', '2. Two.', '## Build'].join('\n')),
+    ).toBe('1. One.\n```\n## Not a heading\n```\n2. Two.\n')
+    // A heading in a fenced block above the mark is not the heading above it.
+    expect(markedPart(['```', '## Example', '```', MARK, '1. One.', '## Build', '2. Two.'].join('\n'))).toBe(
+      '1. One.\n## Build\n2. Two.',
+    )
+  })
+
+  test('only the first mark counts', () => {
+    expect(markedPart(`## A\n${MARK}\n1. One.\n${MARK}\n2. Two.\n## B\n${MARK}\n3. Three.\n`)).toBe(
+      `1. One.\n${MARK}\n2. Two.\n`,
+    )
+    // An empty first part is no mark, and a later mark does not stand in for it.
+    expect(markedPart(`## A\n${MARK}\n\n## B\n${MARK}\n1. One.\n`)).toBeUndefined()
+  })
+
+  test('the mark is the comment alone on its line, in lower case, with spaces or tabs around it', () => {
+    expect(markedPart(`  ${MARK}\t\n1. One.\n`)).toBe('1. One.\n')
+    expect(markedPart(`\uFEFF${MARK}\n1. One.\n`)).toBe('1. One.\n')
+    for (const line of [
+      '<!-- Course-Keeper: invariants -->',
+      '<!-- course-keeper: INVARIANTS -->',
+      '<!--course-keeper: invariants-->',
+      '<!-- course-keeper:  invariants -->',
+      `${MARK} rules`,
+      `See ${MARK}`,
+      '<!-- course-keeper: invariants = docs/rules.md -->',
+      '<!-- course-keeper: anti-patterns = ANTI-PATTERNS.md -->',
+    ]) {
+      expect(markedPart(`${line}\n1. One.\n`)).toBeUndefined()
+    }
+  })
+
+  test('CRLF line ends are kept, and the part ends before the heading line', () => {
+    expect(markedPart(`## Rules\r\n${MARK}\r\n1. One.\r\n\r\n## Build\r\nRun make.\r\n`)).toBe('1. One.\r\n\r\n')
+    expect(markedPart(`## Rules\r\n${MARK}\r\n\r\n## Build\r\n`)).toBeUndefined()
+  })
+
+  test('the directive is the first line of the part that is not empty; the mark is no directive', () => {
+    const part = markedPart(`## Rules\n${MARK}\n\n<!-- course-keeper: anti-patterns = docs/acts.md -->\n1. One.\n`)
+    expect(antiPatternsDirective(part ?? '')).toEqual({ kind: 'named', name: 'docs/acts.md' })
+    expect(antiPatternsDirective(`${MARK}\n1. One.\n`)).toBeUndefined()
+  })
+
+  test('the names of a marked part name it in the texts, also at the start of a sentence', () => {
+    const names = markedNames(fileNames({}), 'AGENTS.md')
+    expect(names).toEqual({ vision: 'the marked part of AGENTS.md', antiPatterns: 'ANTI-PATTERNS.md', isMarked: true })
+    expect(statusText(emptyRecord(), '/r/AGENTS.md', '/r/ANTI-PATTERNS.md', names, 'refused', '- One.\n')).toContain(
+      'The marked part of AGENTS.md: /r/AGENTS.md\n' +
+        '<!-- course-keeper: anti-patterns --> in the marked part of AGENTS.md is not used: ' +
+        'it must name a Markdown file in the project, outside hidden folders.\n' +
+        'ANTI-PATTERNS.md: /r/ANTI-PATTERNS.md\n' +
+        '  The marked part of AGENTS.md has no numbered list. The sections of ANTI-PATTERNS.md ' +
+        'and the learn step find an invariant only by its number.\nChecks:',
+    )
+    expect(statusText(emptyRecord(), '/r/AGENTS.md', '/r/ANTI-PATTERNS.md', names, 'missing')).toContain(
+      'ANTI-PATTERNS.md: not found or not readable (named in the marked part of AGENTS.md).',
+    )
   })
 })

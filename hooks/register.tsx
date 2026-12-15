@@ -19,6 +19,9 @@ import {
   alertHeadline,
   alertBanner,
   alertRule,
+  INSTRUCTION_FILES,
+  markedNames,
+  markedPart,
   notFoundNames,
   plainQuote,
   retried,
@@ -224,7 +227,9 @@ async function readPrompt(
 }
 
 type Vision = {
+  /** The invariants file, or the instruction file whose marked part is the vision. */
   path: string
+  /** The file's text, or the marked part alone. */
   text: string
   /** ANTI-PATTERNS.md beside the invariants file, when it exists and can be read. */
   antiPatterns?: { path: string; text: string }
@@ -248,6 +253,14 @@ type Vision = {
  * (every link followed) is not under the root's real path counts as not
  * found, so its text never goes to a model. When both names lead to the same
  * file, it is the vision.
+ *
+ * Only when no invariants file is found (also with another setting): the
+ * marked part (`markedPart`) of AGENTS.md at the same root, else that of
+ * CLAUDE.md. Each passes the same rule as the invariants file; imports such
+ * as `@AGENTS.md` are not followed. The vision is then the marked part alone,
+ * at the instruction file's path, and `names` name the part (`markedNames`).
+ * The anti-patterns file is looked for beside the instruction file, and the
+ * directive is the first line of the part that is not empty.
  */
 async function readVision($: $): Promise<Vision | undefined> {
   let repo: SessionRepo | null
@@ -268,19 +281,29 @@ async function readVision($: $): Promise<Vision | undefined> {
       break
     }
   }
-  if (name === undefined || real === undefined) return undefined
+  let text: string | undefined
+  let isMarked = false
+  if (name === undefined || real === undefined) {
+    const marked = await readMarkedPart($, dir, root)
+    if (marked === undefined) return undefined
+    name = marked.name
+    real = marked.real
+    text = marked.text
+    isMarked = true
+  }
   const path = `${dir}/${name}`
-  let text: string
-  try {
-    text = await $.fs.read(real)
-  } catch {
-    // Missing or unreadable.
-    return undefined
+  if (text === undefined) {
+    try {
+      text = await $.fs.read(real)
+    } catch {
+      // Missing or unreadable.
+      return undefined
+    }
   }
   // A refused directive names no file: the configured name stays in force.
   const directive = antiPatternsDirective(text)
   const named = directive?.kind === 'named' ? directive.name : undefined
-  const found = { ...files, vision: name }
+  const found = isMarked ? markedNames(files, name) : { ...files, vision: name }
   const names = named === undefined ? found : { ...found, antiPatterns: named }
   const from = (namedInVision: NamedInVision): Partial<Vision> =>
     directive === undefined ? {} : { namedInVision: directive.kind === 'refused' ? 'refused' : namedInVision }
@@ -303,6 +326,31 @@ async function readVision($: $): Promise<Vision | undefined> {
     // No anti-patterns file, or an unreadable one: the vision alone.
     return alone
   }
+}
+
+/**
+ * The first instruction file at `dir` that passes `realFileUnder`, can be
+ * read and has a marked part: its name, real path and the part.
+ */
+async function readMarkedPart(
+  $: $,
+  dir: string,
+  root: string,
+): Promise<{ name: string; real: string; text: string } | undefined> {
+  for (const name of INSTRUCTION_FILES) {
+    const real = await realFileUnder($, `${dir}/${name}`, root)
+    if (real === undefined) continue
+    let part: string | undefined
+    try {
+      part = markedPart(await $.fs.read(real))
+    } catch {
+      // Unreadable: no mark.
+      continue
+    }
+    if (part !== undefined) return { name, real, text: part }
+  }
+
+  return undefined
 }
 
 /** Where `path` lands, every link followed; undefined when it cannot be told. */

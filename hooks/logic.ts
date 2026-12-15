@@ -925,8 +925,10 @@ const MAX_FILE_NAME = 200
 /**
  * The names of the two files, as configured: paths relative to the directory
  * where the vision is looked for. The texts shown to the person use them.
+ * `isMarked` is set when the vision is the marked part of an instruction file
+ * (`markedNames`): `vision` then names that part, not a file.
  */
-export type FileNames = { vision: string; antiPatterns: string }
+export type FileNames = { vision: string; antiPatterns: string; isMarked?: boolean }
 
 export const DEFAULT_FILE_NAMES: FileNames = {
   vision: DEFAULT_VISION_FILE,
@@ -962,9 +964,68 @@ export function visionCandidates(names: FileNames): string[] {
   return names.vision === DEFAULT_VISION_FILE ? [DEFAULT_VISION_FILE, OLD_VISION_FILE] : [names.vision]
 }
 
-/** The names the texts show when no invariants file is found: every name tried. */
+/**
+ * The instruction files at the root whose marked part is read, in order, when
+ * no invariants file is found.
+ */
+export const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'] as const
+
+/**
+ * The names the texts show when no invariants file is found: every name
+ * tried, then the marked parts that were looked for.
+ */
 export function notFoundNames(names: FileNames): FileNames {
-  return { ...names, vision: visionCandidates(names).join(' or ') }
+  const tried = [...visionCandidates(names), `marked part of ${INSTRUCTION_FILES.join(' or ')}`]
+
+  return { ...names, vision: `${tried.slice(0, -1).join(', ')} or ${tried[tried.length - 1]}` }
+}
+
+/** The names when the vision is the marked part of the instruction file `file`. */
+export function markedNames(names: FileNames, file: string): FileNames {
+  return { ...names, vision: `the marked part of ${file}`, isMarked: true }
+}
+
+/** The vision's name at the start of a sentence. */
+function visionAtStart(names: FileNames): string {
+  return names.isMarked === true ? names.vision.charAt(0).toUpperCase() + names.vision.slice(1) : names.vision
+}
+
+const INVARIANTS_MARK = /^[ \t]*<!-- course-keeper: invariants -->[ \t]*$/
+const ATX_HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/
+
+/**
+ * The marked part of an instruction file such as AGENTS.md: the text after
+ * the first line that is the comment `<!-- course-keeper: invariants -->`
+ * alone (spaces and tabs around it allowed, lower case). It runs up to the
+ * next ATX heading whose level is the same as or higher than that of the
+ * nearest ATX heading above the mark, not including that heading; with no
+ * heading above the mark, to the end of the text. A mark or a heading inside
+ * a fenced code block does not count, and only the first mark counts. The
+ * line ends stay as in the text (CRLF too). Undefined: no mark, or a part
+ * that holds only white space.
+ */
+export function markedPart(text: string): string | undefined {
+  const lines = text.replace(/^\uFEFF/, '').split('\n')
+  const bare = lines.map(line => line.replace(/\r$/, ''))
+  const fenced = fencedLines(bare)
+  const levelAt = (i: number): number | undefined =>
+    fenced[i] ? undefined : ATX_HEADING.exec(bare[i] ?? '')?.[1]?.length
+  const mark = bare.findIndex((line, i) => !fenced[i] && INVARIANTS_MARK.test(line))
+  if (mark === -1) return undefined
+  let level: number | undefined
+  for (let i = mark - 1; i >= 0 && level === undefined; i -= 1) level = levelAt(i)
+  let end = lines.length
+  for (let i = mark + 1; i < lines.length && level !== undefined; i += 1) {
+    const found = levelAt(i)
+    if (found !== undefined && found <= level) {
+      end = i
+      break
+    }
+  }
+  // The last line before a heading keeps its line end.
+  const part = lines.slice(mark + 1, end).join('\n') + (end < lines.length ? '\n' : '')
+
+  return part.trim() === '' ? undefined : part
 }
 
 /** The file names from the plugin's options, each one checked by `fileName`. */
@@ -1081,7 +1142,7 @@ export function statusText(
               : [`${names.antiPatterns}: ${antiPatternsPath}${namedInVision === 'read' ? named : ''}`]),
             ...(unnumbered
               ? [
-                  `  ${names.vision} has no numbered list. The sections of ${names.antiPatterns} ` +
+                  `  ${visionAtStart(names)} has no numbered list. The sections of ${names.antiPatterns} ` +
                     'and the learn step find an invariant only by its number.',
                 ]
               : []),
@@ -1089,7 +1150,7 @@ export function statusText(
   const lines = [
     visionPath === undefined
       ? `${names.vision}: not found. No checks run without it.`
-      : `${names.vision}: ${visionPath}`,
+      : `${visionAtStart(names)}: ${visionPath}`,
     ...antiPatternsLines,
     `Checks: ${record.isOff ? 'off' : 'on'} for this session.`,
     '',
