@@ -3170,6 +3170,37 @@ for (const isNew of [false, true]) {
   })
 }
 
+test('init yes writes nothing when the draft was cancelled while it checked the file', async ($, on) => {
+  let isArmed = false
+  let late: Promise<string> | undefined
+  const { writes } = initWorld(on, INIT_REPLY, {
+    spy: (op, path) => {
+      if (!isArmed || op !== 'read' || path !== '/work/repo/AGENTS.md') return
+      isArmed = false
+      late = command($, 'init cancel')
+    },
+  })
+  await command($, 'init')
+  isArmed = true
+  const said = await command($, 'init yes')
+  expect(await late).toBe('The draft invariants are dropped. Nothing was written.')
+  expect(said).toBe('The draft changed while Course Keeper checked the file. Nothing was written. Run /course-keeper init to draft again.')
+  expect(writes).toEqual([])
+})
+
+test('init sends the user CLAUDE.md without its marked part, and with the sections after it', async ($, on) => {
+  const { files, completions } = initWorld(on)
+  files['/home/p/.claude/CLAUDE.md'] = `# Me\n\n## My rules\n\n${MARK}\n\n1. Never paste a customer name.\n\n## Git\n\nNever push to main.\n`
+  await command($, 'init')
+  const sent = completions[0] ?? ''
+  expect(sent).toContain('## Git\n\nNever push to main.')
+  expect(sent).not.toContain('Never paste a customer name.')
+  // A file that holds only the marked part is no source.
+  files['/home/p/.claude/CLAUDE.md'] = `${MARK}\n1. Never paste a customer name.\n`
+  await command($, 'init')
+  expect(completions[1]).not.toContain('kind="user CLAUDE.md"')
+})
+
 test('init yes writes on an engine without conditional writes', async ($, on) => {
   const { writes } = initWorld(on, INIT_REPLY, { noVersions: true })
   await command($, 'init')

@@ -1010,13 +1010,30 @@ const ATX_HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/
  * that holds only white space.
  */
 export function markedPart(text: string): string | undefined {
+  const { lines, mark, end } = markedRange(text)
+  if (mark === -1) return undefined
+  // The last line before a heading keeps its line end.
+  const part = lines.slice(mark + 1, end).join('\n') + (end < lines.length ? '\n' : '')
+
+  return part.trim() === '' ? undefined : part
+}
+
+/** The text without its mark line and marked part; the text itself when it has no mark. */
+export function withoutMarkedPart(text: string): string {
+  const { lines, mark, end } = markedRange(text)
+
+  return mark === -1 ? text : [...lines.slice(0, mark), ...lines.slice(end)].join('\n')
+}
+
+/** The lines of the text, the index of the mark line (-1: none) and of the line after the marked part. */
+function markedRange(text: string): { lines: string[]; mark: number; end: number } {
   const lines = text.replace(/^\uFEFF/, '').split('\n')
   const bare = lines.map(line => line.replace(/\r$/, ''))
   const fenced = fencedLines(bare, true)
   const levelAt = (i: number): number | undefined =>
     fenced[i] ? undefined : ATX_HEADING.exec(bare[i] ?? '')?.[1]?.length
   const mark = bare.findIndex((line, i) => !fenced[i] && INVARIANTS_MARK.test(line))
-  if (mark === -1) return undefined
+  if (mark === -1) return { lines, mark, end: lines.length }
   let level: number | undefined
   for (let i = mark - 1; i >= 0 && level === undefined; i -= 1) level = levelAt(i)
   let end = lines.length
@@ -1027,10 +1044,8 @@ export function markedPart(text: string): string | undefined {
       break
     }
   }
-  // The last line before a heading keeps its line end.
-  const part = lines.slice(mark + 1, end).join('\n') + (end < lines.length ? '\n' : '')
 
-  return part.trim() === '' ? undefined : part
+  return { lines, mark, end }
 }
 
 /** The file names from the plugin's options, each one checked by `fileName`. */

@@ -93,6 +93,7 @@ import {
   memoryDirName,
   parseInitReply,
   withoutInit,
+  withoutMarkedPart,
 } from './logic'
 import type { EarlierTest, ExcerptResult, FileNames, InitSource, NamedInVision, Turn } from './logic'
 
@@ -1390,7 +1391,9 @@ async function initSources(
   try {
     const stat = await $.fs.stat(user, { resolve: true })
     if (stat.kind === 'file' && stat.realPath !== undefined && !seen.has(stat.realPath)) {
-      sources.push({ path: user, kind: 'user', text: await $.fs.read(stat.realPath) })
+      // The marked part holds the person's own invariants already: it is not sent.
+      const text = withoutMarkedPart(await $.fs.read(stat.realPath))
+      if (text.trim() !== '') sources.push({ path: user, kind: 'user', text })
     }
   } catch {
     // No user CLAUDE.md, or an unreadable one.
@@ -1556,14 +1559,38 @@ async function writeInvariants($: $, id: string): Promise<string> {
     'Run /course-keeper init yes again.'
   if (!(await isAsRead($, place.root, target, text))) return changed
   const path = target.real ?? target.create
-  if (version === undefined) {
-    await $.fs.write(path, next.text)
-  } else {
-    // A Claude Code without conditional writes ignores the condition and answers nothing.
-    const done = (await $.fs.write(path, next.text, { ifVersion: version })) as { isSet: boolean } | undefined
-    if (done?.isSet === false) return changed
+  // Take the draft out of the record before the write: a cancel or a drop that
+  // came meanwhile wins, and a later one finds no draft.
+  let isTaken = false
+  await change($, id, r => {
+    isTaken = r.init !== undefined && JSON.stringify(r.init) === JSON.stringify(draft)
+
+    return isTaken ? withoutInit(r) : r
+  })
+  await saving
+  if (!isTaken) {
+    return 'The draft changed while Course Keeper checked the file. Nothing was written. Run /course-keeper init to draft again.'
   }
-  await dropDraft()
+  const putBack = async () => {
+    await change($, id, r => (r.init === undefined ? { ...r, init: draft } : r))
+    await saving
+  }
+  try {
+    if (version === undefined) {
+      await $.fs.write(path, next.text)
+    } else {
+      // A Claude Code without conditional writes ignores the condition and answers nothing.
+      const done = (await $.fs.write(path, next.text, { ifVersion: version })) as { isSet: boolean } | undefined
+      if (done?.isSet === false) {
+        await putBack()
+
+        return changed
+      }
+    }
+  } catch (error) {
+    await putBack()
+    throw error
+  }
   const read = await readProjectVision($)
   const isRead =
     read !== undefined &&
