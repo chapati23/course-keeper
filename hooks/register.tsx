@@ -70,7 +70,6 @@ import {
   stripLeadingComments,
   turnOf,
   untestedReport,
-  visionCandidates,
   visionField,
   withFinalAnswer,
   withPersonalPart,
@@ -269,9 +268,8 @@ async function readVision($: $): Promise<Vision | undefined> {
  * when the session is in no repository. When `repo()` fails, whether there
  * is a repository is unknown, and there is no vision. ANTI-PATTERNS.md in the
  * same directory is read too; without the invariants file it is not used.
- * With the default setting, INVARIANTS.md is tried first and VISION.md (the
- * default name before 0.8.0) second; another setting tries only its own name.
- * The first name that leads to a file under the root is read, and its name is
+ * The invariants file has one name: the setting's value, else INVARIANTS.md.
+ * When it leads to a file under the root, that file is read, and its name is
  * the vision name in `names`. The anti-patterns name is the one the vision
  * names in its directive, else the configured one; it is resolved at each
  * read, so it never carries over to another project. A file whose real path
@@ -297,15 +295,8 @@ async function readProjectVision($: $): Promise<Vision | undefined> {
   const dir = (repo === null ? await $.session.root() : repo.root).replace(/\/+$/, '')
   const root = await realPath($, dir === '' ? '/' : dir)
   if (root === undefined) return undefined
-  let name: string | undefined
-  let real: string | undefined
-  for (const candidate of visionCandidates(files)) {
-    real = await realFileUnder($, `${dir}/${candidate}`, root)
-    if (real !== undefined) {
-      name = candidate
-      break
-    }
-  }
+  let real = await realFileUnder($, `${dir}/${files.vision}`, root)
+  let name: string | undefined = real === undefined ? undefined : files.vision
   let text: string | undefined
   let isMarked = false
   if (name === undefined || real === undefined) {
@@ -703,9 +694,9 @@ const NO_DRAFT =
 const REPLACED = 'A newer learn request replaced this one.'
 
 /**
- * `/course-keeper learn`: drafts one sentence for VISION.md from the agent's
+ * `/course-keeper learn`: drafts one sentence for the invariants file from the agent's
  * failing reply (`<words>` or none), tests a draft (`yes`) or drops it
- * (`cancel`). It never writes VISION.md and sends nothing to the agent. It
+ * (`cancel`). It never writes the invariants file and sends nothing to the agent. It
  * does not touch the check's in-flight mark, alerts or outcome.
  */
 async function learn($: $, words: string): Promise<string> {
@@ -854,7 +845,7 @@ async function makeDraft(
 
 /**
  * Step two: excerpt checks of the corrected turn and of earlier turns, with
- * today's vision and with the sentence added. Each one is a separate call
+ * today's invariants and with the sentence added. Each one is a separate call
  * on the session's model.
  */
 async function testDraft(
@@ -973,7 +964,7 @@ async function testDraft(
     ask(failing, sentenceField),
     ...earlier.map(turn => ask(turn, sentenceField)),
   ])
-  // An earlier turn's alert counts as new only when today's vision is silent there.
+  // An earlier turn's alert counts as new only when today's invariants is silent there.
   const found = await Promise.all(
     withSentence.map(async (result, k): Promise<{ alert?: string; missing?: string }> => {
       const turn = earlier[k]
@@ -1268,7 +1259,7 @@ export const register: Register = (on, options) => {
       await $.command.register({
         name: 'course-keeper',
         description:
-          'Course Keeper: show the vision, standing instructions and alerts',
+          'Course Keeper: show the invariants, standing instructions and alerts',
         argumentHint:
           '[check | forget <n> | off | on | learn [yes | cancel | <what went wrong>]]',
       })

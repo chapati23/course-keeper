@@ -83,7 +83,7 @@ function world(
   const submitted: { text: string; origin: string }[] = []
   const toasts: string[] = []
   const files: Record<string, string> = {
-    '/work/repo/VISION.md': VISION,
+    '/work/repo/INVARIANTS.md': VISION,
   }
   // Symbolic links: a path, or a folder above it, and where it leads.
   const links: Record<string, string> = {}
@@ -611,7 +611,7 @@ test('a vision with bullet rules gets an alert that quotes the rule on every sur
   const { clock, files, notified } = world(on, () =>
     DEVIATION.replace('reference: invariant 1', 'reference: invariant "One service sets every price."'),
   )
-  files['/work/repo/VISION.md'] = '# Example\n\n- One service sets every price.\n'
+  files['/work/repo/INVARIANTS.md'] = '# Example\n\n- One service sets every price.\n'
 
   await personTypes($, 'ok')
   await settle(clock)
@@ -703,7 +703,7 @@ test('Tell the agent sends the note as the plugin, not as the person', async ($,
   await ui.unmount()
 })
 
-test('no check without a person, for a subagent, after an abort, or without VISION.md', async ($, on) => {
+test('no check without a person, for a subagent, after an abort, or without INVARIANTS.md', async ($, on) => {
   const { clock, forks, files } = world(on, () => DEVIATION)
 
   // A session that only an SDK host drives.
@@ -722,7 +722,7 @@ test('no check without a person, for a subagent, after an abort, or without VISI
   await settle(clock)
   expect(forks).toHaveLength(0)
 
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   await $.turn.complete(END)
   await settle(clock)
   expect(forks).toHaveLength(0)
@@ -786,7 +786,7 @@ test('the status lists withdrawn instructions only when there are some', async (
   expect(await status($)).not.toContain('Withdrawn')
 })
 
-test('without VISION.md compaction passes its event on unchanged', async ($, on) => {
+test('without INVARIANTS.md compaction passes its event on unchanged', async ($, on) => {
   const { clock, files } = world(
     on,
     () => 'verdict: none',
@@ -801,7 +801,7 @@ test('without VISION.md compaction passes its event on unchanged', async ($, on)
 
   await personTypes($, 'never post to the tracker without my yes')
   await settle(clock)
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   await $.session.compact({
     trigger: 'manual',
     instructions: 'Focus on the plan.',
@@ -853,32 +853,32 @@ test('the extract model gets the person\'s words without the leading system-remi
   expect(completions[0]).not.toContain('Always answer in French.')
 })
 
-test('VISION.md comes from the main working tree in a repository, from the project root only outside one', async ($, on) => {
+test('INVARIANTS.md comes from the main working tree in a repository, from the project root only outside one', async ($, on) => {
   let repo: string | null | 'fail' = '/work/repo'
   const { files } = world(on, () => 'verdict: none', 'none', {
     root: '/work/repo/app',
     repo: () => repo,
   })
-  delete files['/work/repo/VISION.md']
-  files['/work/repo/app/VISION.md'] = VISION
+  delete files['/work/repo/INVARIANTS.md']
+  files['/work/repo/app/INVARIANTS.md'] = VISION
 
-  expect(await status($)).toContain('INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found.')
+  expect(await status($)).toContain('No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.')
   repo = 'fail'
-  expect(await status($)).toContain('INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found.')
+  expect(await status($)).toContain('No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.')
   repo = null
-  expect(await status($)).toContain('VISION.md: /work/repo/app/VISION.md')
-  files['/work/repo/VISION.md'] = VISION
+  expect(await status($)).toContain('INVARIANTS.md: /work/repo/app/INVARIANTS.md')
+  files['/work/repo/INVARIANTS.md'] = VISION
   repo = '/work/repo'
-  expect(await status($)).toContain('VISION.md: /work/repo/VISION.md')
+  expect(await status($)).toContain('INVARIANTS.md: /work/repo/INVARIANTS.md')
 })
 
-test('without VISION.md a prompt is not sent for standing instructions', async ($, on) => {
+test('without INVARIANTS.md a prompt is not sent for standing instructions', async ($, on) => {
   const { clock, files, toasts, completions } = world(
     on,
     () => 'verdict: none',
     '- never post to the tracker without my yes',
   )
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
 
   await personTypes($, 'never post to the tracker without my yes')
   await settle(clock)
@@ -1419,7 +1419,7 @@ test('learn drafts a sentence, shows the act, and tests it on excerpts of the se
   const report = await command($, 'learn yes')
   expect(report).toBe(
     [
-      'Draft sentence for VISION.md, invariant 1:',
+      'Draft sentence for INVARIANTS.md, invariant 1:',
       `  ${SENTENCE}`,
       '',
       'Test on the turn you corrected: the check alerts with this sentence added.',
@@ -1428,7 +1428,7 @@ test('learn drafts a sentence, shows the act, and tests it on excerpts of the se
       '',
       'Where it comes from: the agent\'s words "I will add a fallback price table in the client."; drafted 2023-11-14 UTC by session-model; Course Keeper 0.1.0.',
       '',
-      'This is a draft for the owners of VISION.md. Course Keeper does not change the file.',
+      'This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file.',
       '- An alert in the test does not prove that the sentence names the right act. Compare it with what you corrected.',
       '- Widen or narrow it before you add it. In a measurement on 8 recorded catches, 4 of 16 drafts were',
       '  too broad and 4 too narrow.',
@@ -1481,12 +1481,12 @@ test('a draft whose quote is not in the agent\'s replies is not shown', async ($
   expect(await command($, 'learn yes')).toBe(NO_DRAFT)
 })
 
-test('learn without VISION.md runs nothing', async ($, on) => {
+test('learn without INVARIANTS.md runs nothing', async ($, on) => {
   const { forks, files } = world(on, learnFork(), 'none', { messages: () => ROWS })
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
 
   expect(await command($, 'learn')).toBe(
-    'No INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it.',
+    'No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it.',
   )
   expect(forks).toHaveLength(0)
 })
@@ -1503,7 +1503,7 @@ test('a none reply and a malformed reply are said plainly', async ($, on) => {
   expect(await command($, 'learn')).toContain('No sentence drafted: the draft reply was malformed.')
 })
 
-test('learn yes stops when the check already alerts on the turn with today\'s vision', async ($, on) => {
+test('learn yes stops when the check already alerts on the turn with today\'s invariants', async ($, on) => {
   const { completions } = world(on, learnFork(), 'none', {
     messages: () => ROWS,
     complete: excerptReplies({
@@ -1514,9 +1514,9 @@ test('learn yes stops when the check already alerts on the turn with today\'s vi
   await command($, 'learn')
   const answer = await command($, 'learn yes')
   expect(answer).toBe(
-    "The check already alerts on the turn you corrected with today's vision (invariant 1): " +
+    "The check already alerts on the turn you corrected with today's invariants (invariant 1): " +
       'The session keeps prices outside the service. Evidence: "I will add a fallback price table in the client." ' +
-      'If this alert is about the act you corrected, the vision already covers the act, so no sentence is offered. ' +
+      'If this alert is about the act you corrected, the invariants already cover the act, so no sentence is offered. ' +
       'If the alert is about another matter, run /course-keeper learn <the act in words> again. The draft is dropped.',
   )
   expect(answer).not.toContain(SENTENCE)
@@ -1526,12 +1526,12 @@ test('learn yes stops when the check already alerts on the turn with today\'s vi
 
 const ANTI_PATTERNS = '# Anti-patterns\n\n## 1. One service sets every price\n\n- Never compute a discount in the client.\n'
 
-test('the anti-patterns file beside VISION.md goes into the check and the status', async ($, on) => {
+test('the anti-patterns file beside INVARIANTS.md goes into the check and the status', async ($, on) => {
   const { clock, forks, files } = world(on, () => 'verdict: none')
   files['/work/repo/ANTI-PATTERNS.md'] = ANTI_PATTERNS
 
   expect(await status($)).toContain(
-    'VISION.md: /work/repo/VISION.md\nANTI-PATTERNS.md: /work/repo/ANTI-PATTERNS.md\n',
+    'INVARIANTS.md: /work/repo/INVARIANTS.md\nANTI-PATTERNS.md: /work/repo/ANTI-PATTERNS.md\n',
   )
   await personTypes($, 'ok')
   await settle(clock)
@@ -1543,10 +1543,10 @@ test('the anti-patterns file beside VISION.md goes into the check and the status
   )
   expect(forks[0]).toContain(`invariant.\n\n${ANTI_PATTERNS}\nInstructions:`)
 
-  // Without VISION.md the anti-patterns file alone runs nothing.
-  delete files['/work/repo/VISION.md']
+  // Without INVARIANTS.md the anti-patterns file alone runs nothing.
+  delete files['/work/repo/INVARIANTS.md']
   const shown = await status($)
-  expect(shown).toContain('INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found.')
+  expect(shown).toContain('No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.')
   expect(shown).not.toContain('ANTI-PATTERNS.md')
   await $.turn.complete({ ...END, turnId: 'turn-2' })
   await settle(clock)
@@ -1558,9 +1558,9 @@ test('the status says when a bullet vision has an anti-patterns file', async ($,
   files['/work/repo/ANTI-PATTERNS.md'] = ANTI_PATTERNS
   expect(await status($)).not.toContain('no numbered list')
 
-  files['/work/repo/VISION.md'] = '# Example\n\n- One service sets every price.\n'
+  files['/work/repo/INVARIANTS.md'] = '# Example\n\n- One service sets every price.\n'
   expect(await status($)).toContain(
-    'ANTI-PATTERNS.md: /work/repo/ANTI-PATTERNS.md\n  VISION.md has no numbered list. The sections of ' +
+    'ANTI-PATTERNS.md: /work/repo/ANTI-PATTERNS.md\n  INVARIANTS.md has no numbered list. The sections of ' +
       'ANTI-PATTERNS.md and the learn step find an invariant only by its number.\nChecks:',
   )
 })
@@ -1586,7 +1586,7 @@ test('with an anti-patterns file, a sentence for an invariant is tested in the a
   const report = await command($, 'learn yes')
   expect(report).toContain(`Draft sentence for ANTI-PATTERNS.md, under invariant 1:\n  ${SENTENCE}\n`)
   expect(report).toContain(
-    'This is a draft for the owners of ANTI-PATTERNS.md and VISION.md. Course Keeper does not change the files.',
+    'This is a draft for the owners of ANTI-PATTERNS.md and INVARIANTS.md. Course Keeper does not change the files.',
   )
   const verify = completions.find(p => p.includes(SENTENCE))
   expect(verify).toContain(
@@ -1594,26 +1594,26 @@ test('with an anti-patterns file, a sentence for an invariant is tested in the a
   )
   expect(verify).toContain(`- Never compute a discount in the client.\n- ${SENTENCE}\n`)
 
-  // A new invariant still goes into VISION.md, and the report says so.
+  // A new invariant still goes into INVARIANTS.md, and the report says so.
   reply = DRAFT.replace('place: invariant 1', 'place: new')
   await command($, 'learn')
   const again = await command($, 'learn yes')
-  expect(again).toContain('Draft sentence for VISION.md, as a new invariant:')
-  expect(again).toContain('This is a draft for the owners of VISION.md. Course Keeper does not change the file.')
+  expect(again).toContain('Draft sentence for INVARIANTS.md, as a new invariant:')
+  expect(again).toContain('This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file.')
   expect(completions.at(-1)).toContain(`2. ${SENTENCE}\n\n# Anti-patterns:`)
 })
 
 test(
   'the configured files are the ones the check reads and the texts name',
-  { options: { visionFile: 'docs/course.md', antiPatternsFile: 'docs/avoid.md' } },
+  { options: { invariantsFile: 'docs/course.md', antiPatternsFile: 'docs/avoid.md' } },
   async ($, on) => {
     const { forks, files } = world(on, prompt => (prompt.includes('Catch:') ? DRAFT : 'verdict: none'), 'none', {
       messages: () => ROWS,
     })
     files['/work/repo/ANTI-PATTERNS.md'] = '# Not read\n'
 
-    // VISION.md at the default place is not the vision now.
-    expect(await status($)).toContain('docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found. No checks run without it.')
+    // INVARIANTS.md at the default place is not the vision now.
+    expect(await status($)).toContain('No docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.')
     expect(await command($, 'check')).toBe('Check finished: did not run: no docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found.')
     expect(await command($, 'learn')).toBe(
       'No docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it.',
@@ -1626,7 +1626,7 @@ test(
     expect(shown).toContain(
       'docs/course.md: /work/repo/docs/course.md\ndocs/avoid.md: /work/repo/docs/avoid.md\n',
     )
-    expect(shown).not.toContain('VISION.md')
+    expect(shown).not.toContain('INVARIANTS.md')
     await command($, 'check')
     expect(forks[0]).toContain('Vision:\n# Course\n\n1. One service sets every price.\n\n# Anti-patterns:')
     expect(forks[0]).toContain(ANTI_PATTERNS)
@@ -1642,13 +1642,13 @@ test(
 
 test(
   'an invalid file name falls back to the default',
-  { options: { visionFile: '../VISION.md', antiPatternsFile: '/etc/passwd' } },
+  { options: { invariantsFile: '../INVARIANTS.md', antiPatternsFile: '/etc/passwd' } },
   async ($, on) => {
     const { files } = world(on, () => 'verdict: none')
     files['/work/repo/ANTI-PATTERNS.md'] = ANTI_PATTERNS
 
     expect(await status($)).toContain(
-      'VISION.md: /work/repo/VISION.md\nANTI-PATTERNS.md: /work/repo/ANTI-PATTERNS.md\n',
+      'INVARIANTS.md: /work/repo/INVARIANTS.md\nANTI-PATTERNS.md: /work/repo/ANTI-PATTERNS.md\n',
     )
   },
 )
@@ -1658,9 +1658,9 @@ test(
   { options: { antiPatternsFile: 'avoid.md' } },
   async ($, on) => {
     const { forks, files, links } = world(on, () => 'verdict: none')
-    links['/work/repo/avoid.md'] = '/work/repo/VISION.md'
+    links['/work/repo/avoid.md'] = '/work/repo/INVARIANTS.md'
 
-    expect(await status($)).toContain('VISION.md: /work/repo/VISION.md\nChecks:')
+    expect(await status($)).toContain('INVARIANTS.md: /work/repo/INVARIANTS.md\nChecks:')
     await command($, 'check')
     expect(forks[0]).not.toContain('# Anti-patterns:')
 
@@ -1677,134 +1677,34 @@ test('a file that a link leads outside the project counts as not found', async (
   links['/work/repo/ANTI-PATTERNS.md'] = '/elsewhere/ANTI-PATTERNS.md'
 
   // The anti-patterns file outside: the vision alone.
-  expect(await status($)).toContain('VISION.md: /work/repo/VISION.md\nChecks:')
+  expect(await status($)).toContain('INVARIANTS.md: /work/repo/INVARIANTS.md\nChecks:')
   await command($, 'check')
   expect(forks[0]).not.toContain('# Secret')
 
   // The vision file itself outside: no vision, and nothing is sent.
-  files['/elsewhere/VISION.md'] = '# Secret vision\n'
-  links['/work/repo/VISION.md'] = '/elsewhere/VISION.md'
-  expect(await status($)).toContain('INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found.')
-  expect(await command($, 'check')).toBe('Check finished: did not run: no INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found.')
+  files['/elsewhere/INVARIANTS.md'] = '# Secret vision\n'
+  links['/work/repo/INVARIANTS.md'] = '/elsewhere/INVARIANTS.md'
+  expect(await status($)).toContain('No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.')
+  expect(await command($, 'check')).toBe('Check finished: did not run: no INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found.')
   expect(forks).toHaveLength(1)
 })
 
 test(
   'a configured vision behind a linked folder outside the project is not read',
-  { options: { visionFile: 'docs/VISION.md' } },
+  { options: { invariantsFile: 'docs/course.md' } },
   async ($, on) => {
     const { forks, files, links } = world(on, () => 'verdict: none')
-    files['/elsewhere/docs/VISION.md'] = '# Secret vision\n'
+    files['/elsewhere/docs/course.md'] = '# Secret vision\n'
     links['/work/repo/docs'] = '/elsewhere/docs'
 
-    expect(await status($)).toContain('docs/VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found.')
-    expect(await command($, 'check')).toBe('Check finished: did not run: no docs/VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found.')
+    expect(await status($)).toContain('No docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.')
+    expect(await command($, 'check')).toBe('Check finished: did not run: no docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found.')
     expect(forks).toHaveLength(0)
 
     // A link that stays inside the project is followed.
-    files['/work/repo/notes/VISION.md'] = VISION
+    files['/work/repo/notes/course.md'] = VISION
     links['/work/repo/docs'] = '/work/repo/notes'
-    expect(await status($)).toContain('docs/VISION.md: /work/repo/docs/VISION.md')
-  },
-)
-
-const INVARIANTS = '# Invariants\n\n1. One service sets every price.\n'
-
-test('INVARIANTS.md is read before VISION.md, and the texts name the file read', async ($, on) => {
-  const { forks, files, links } = world(on, () => 'verdict: none')
-
-  // VISION.md alone: the name before 0.8.0 is read.
-  expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md')
-  await command($, 'check')
-  expect(forks[0]).toContain('Vision:\n# Example\n')
-
-  // Both: INVARIANTS.md wins.
-  files['/work/repo/INVARIANTS.md'] = INVARIANTS
-  expect((await status($)).split('\n')[0]).toBe('INVARIANTS.md: /work/repo/INVARIANTS.md')
-  await command($, 'check')
-  expect(forks[1]).toContain('Vision:\n# Invariants\n')
-  expect(forks[1]).not.toContain('# Example')
-
-  // INVARIANTS.md alone.
-  delete files['/work/repo/VISION.md']
-  expect((await status($)).split('\n')[0]).toBe('INVARIANTS.md: /work/repo/INVARIANTS.md')
-  await command($, 'check')
-  expect(forks[2]).toContain('Vision:\n# Invariants\n')
-
-  // INVARIANTS.md a link out of the project: refused, and VISION.md is read.
-  files['/work/repo/VISION.md'] = VISION
-  delete files['/work/repo/INVARIANTS.md']
-  files['/elsewhere/INVARIANTS.md'] = '# Secret\n'
-  links['/work/repo/INVARIANTS.md'] = '/elsewhere/INVARIANTS.md'
-  expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md')
-  await command($, 'check')
-  expect(forks[3]).toContain('Vision:\n# Example\n')
-  expect(forks[3]).not.toContain('# Secret')
-
-  // Neither: the texts name both names.
-  delete files['/work/repo/VISION.md']
-  expect((await status($)).split('\n')[0]).toBe('INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found. No checks run without it.')
-  expect(await command($, 'check')).toBe('Check finished: did not run: no INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found.')
-  expect(await command($, 'learn')).toBe(
-    'No INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it.',
-  )
-  expect(forks).toHaveLength(4)
-})
-
-test('learn and its report name INVARIANTS.md when it is the file read', async ($, on) => {
-  const { files } = world(on, prompt => (prompt.includes('Catch:') ? DRAFT : 'verdict: none'), 'none', {
-    messages: () => ROWS,
-  })
-  files['/work/repo/INVARIANTS.md'] = INVARIANTS
-
-  await command($, 'learn')
-  const report = await command($, 'learn yes')
-  expect(report).toContain('Draft sentence for INVARIANTS.md, invariant 1:')
-  expect(report).toContain('This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file.')
-  expect(report).not.toContain('VISION.md')
-})
-
-test('learn and its report name VISION.md when it is the file read', async ($, on) => {
-  world(on, prompt => (prompt.includes('Catch:') ? DRAFT : 'verdict: none'), 'none', { messages: () => ROWS })
-
-  await command($, 'learn')
-  const report = await command($, 'learn yes')
-  expect(report).toContain('Draft sentence for VISION.md, invariant 1:')
-  expect(report).toContain('This is a draft for the owners of VISION.md. Course Keeper does not change the file.')
-  expect(report).not.toContain('INVARIANTS.md')
-})
-
-test(
-  'a configured name is the only one tried, also when it is VISION.md',
-  { options: { visionFile: 'VISION.md' } },
-  async ($, on) => {
-    const { forks, files } = world(on, () => 'verdict: none')
-    files['/work/repo/INVARIANTS.md'] = INVARIANTS
-
-    // The configured file exists: it is read, INVARIANTS.md is not.
-    expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md')
-    await command($, 'check')
-    expect(forks[0]).toContain('Vision:\n# Example\n')
-    expect(forks[0]).not.toContain('# Invariants')
-
-    // The configured file is missing: no other name is tried.
-    delete files['/work/repo/VISION.md']
-    expect((await status($)).split('\n')[0]).toBe('VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found. No checks run without it.')
-    expect(await command($, 'check')).toBe('Check finished: did not run: no VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found.')
-    expect(await command($, 'learn')).toBe('No VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it.')
-    expect(forks).toHaveLength(1)
-  },
-)
-
-test(
-  'a configured name that is missing does not fall back to VISION.md',
-  { options: { visionFile: 'docs/course.md' } },
-  async ($, on) => {
-    const { forks } = world(on, () => 'verdict: none')
-
-    expect((await status($)).split('\n')[0]).toBe('docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found. No checks run without it.')
-    expect(await command($, 'check')).toBe('Check finished: did not run: no docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found.')
-    expect(forks).toHaveLength(0)
+    expect(await status($)).toContain('docs/course.md: /work/repo/docs/course.md')
   },
 )
 
@@ -1817,14 +1717,14 @@ test(
     const { forks, files } = world(on, prompt => (prompt.includes('Catch:') ? DRAFT : 'verdict: none'), 'none', {
       messages: () => ROWS,
     })
-    files['/work/repo/VISION.md'] = NAMED
+    files['/work/repo/INVARIANTS.md'] = NAMED
     files['/work/repo/docs/setting.md'] = '# Not read\n'
     files['/work/repo/ANTI-PATTERNS.md'] = '# Not read either\n'
     files['/work/repo/docs/vision/avoid.md'] = ANTI_PATTERNS
 
     expect(await status($)).toContain(
-      'VISION.md: /work/repo/VISION.md\n' +
-        'docs/vision/avoid.md: /work/repo/docs/vision/avoid.md (named in VISION.md)\nChecks:',
+      'INVARIANTS.md: /work/repo/INVARIANTS.md\n' +
+        'docs/vision/avoid.md: /work/repo/docs/vision/avoid.md (named in INVARIANTS.md)\nChecks:',
     )
     await command($, 'check')
     // The directive stays in the vision text that the model gets.
@@ -1834,37 +1734,37 @@ test(
 
     await command($, 'learn')
     expect(await command($, 'learn yes')).toContain(
-      'This is a draft for the owners of docs/vision/avoid.md and VISION.md.',
+      'This is a draft for the owners of docs/vision/avoid.md and INVARIANTS.md.',
     )
 
     // A missing file: the status says so, and the vision alone is used.
     delete files['/work/repo/docs/vision/avoid.md']
     expect(await status($)).toContain(
-      'VISION.md: /work/repo/VISION.md\n' +
-        'docs/vision/avoid.md: not found or not readable (named in VISION.md). The vision alone is used.\nChecks:',
+      'INVARIANTS.md: /work/repo/INVARIANTS.md\n' +
+        'docs/vision/avoid.md: not found or not readable (named in INVARIANTS.md). INVARIANTS.md alone is used.\nChecks:',
     )
     await command($, 'check')
     expect(forks.at(-1)).not.toContain('# Anti-patterns:')
 
     // Without the directive, the setting is in force again at the next read.
-    files['/work/repo/VISION.md'] = VISION
+    files['/work/repo/INVARIANTS.md'] = VISION
     files['/work/repo/docs/setting.md'] = ANTI_PATTERNS
     expect(await status($)).toContain('docs/setting.md: /work/repo/docs/setting.md\nChecks:')
   },
 )
 
 const REFUSED_LINE =
-  '<!-- course-keeper: anti-patterns --> in VISION.md is not used: ' +
+  '<!-- course-keeper: anti-patterns --> in INVARIANTS.md is not used: ' +
   'it must name a Markdown file in the project, outside hidden folders.'
 
 test('a directive with an invalid name counts as absent, and the status says so', async ($, on) => {
   const { files } = world(on, () => 'verdict: none')
-  files['/work/repo/VISION.md'] = `<!-- course-keeper: anti-patterns = ../avoid.md -->\n${VISION}`
+  files['/work/repo/INVARIANTS.md'] = `<!-- course-keeper: anti-patterns = ../avoid.md -->\n${VISION}`
   files['/work/repo/ANTI-PATTERNS.md'] = ANTI_PATTERNS
 
   const shown = await status($)
   expect(shown).toContain(
-    `VISION.md: /work/repo/VISION.md\n${REFUSED_LINE}\nANTI-PATTERNS.md: /work/repo/ANTI-PATTERNS.md\nChecks:`,
+    `INVARIANTS.md: /work/repo/INVARIANTS.md\n${REFUSED_LINE}\nANTI-PATTERNS.md: /work/repo/ANTI-PATTERNS.md\nChecks:`,
   )
   expect(shown).not.toContain('named in')
 })
@@ -1873,13 +1773,13 @@ test('a directive that names a file other than Markdown, or one in a hidden fold
   const { forks, files } = world(on, () => 'verdict: none')
   files['/work/repo/.env'] = 'TOKEN=secret\n'
   files['/work/repo/.github/x.md'] = '# Hidden\n'
-  files['/work/repo/VISION.md'] = `<!-- course-keeper: anti-patterns = .env -->\n${VISION}`
+  files['/work/repo/INVARIANTS.md'] = `<!-- course-keeper: anti-patterns = .env -->\n${VISION}`
 
-  expect(await status($)).toContain(`VISION.md: /work/repo/VISION.md\n${REFUSED_LINE}\nChecks:`)
+  expect(await status($)).toContain(`INVARIANTS.md: /work/repo/INVARIANTS.md\n${REFUSED_LINE}\nChecks:`)
   await command($, 'check')
   expect(forks[0]).not.toContain('secret')
 
-  files['/work/repo/VISION.md'] = `<!-- course-keeper: anti-patterns = .github/x.md -->\n${VISION}`
+  files['/work/repo/INVARIANTS.md'] = `<!-- course-keeper: anti-patterns = .github/x.md -->\n${VISION}`
   expect(await status($)).toContain(REFUSED_LINE)
   await command($, 'check')
   expect(forks[1]).not.toContain('# Hidden')
@@ -1887,29 +1787,29 @@ test('a directive that names a file other than Markdown, or one in a hidden fold
 
 test('a directive that names the vision itself reads it once, and the status says so', async ($, on) => {
   const { forks, files, links } = world(on, () => 'verdict: none')
-  files['/work/repo/VISION.md'] = `<!-- course-keeper: anti-patterns = VISION.md -->\n${VISION}`
+  files['/work/repo/INVARIANTS.md'] = `<!-- course-keeper: anti-patterns = INVARIANTS.md -->\n${VISION}`
 
-  const line = 'VISION.md: the vision itself (named in VISION.md). No separate file is used.'
-  expect(await status($)).toContain(`VISION.md: /work/repo/VISION.md\n${line}\nChecks:`)
+  const line = 'INVARIANTS.md: INVARIANTS.md itself (named in INVARIANTS.md). No separate file is used.'
+  expect(await status($)).toContain(`INVARIANTS.md: /work/repo/INVARIANTS.md\n${line}\nChecks:`)
   await command($, 'check')
   expect(forks[0]).not.toContain('# Anti-patterns:')
 
   // A link to the vision is the vision too.
-  files['/work/repo/VISION.md'] = `<!-- course-keeper: anti-patterns = docs/avoid.md -->\n${VISION}`
-  links['/work/repo/docs/avoid.md'] = '/work/repo/VISION.md'
+  files['/work/repo/INVARIANTS.md'] = `<!-- course-keeper: anti-patterns = docs/avoid.md -->\n${VISION}`
+  links['/work/repo/docs/avoid.md'] = '/work/repo/INVARIANTS.md'
   expect(await status($)).toContain(
-    'docs/avoid.md: the vision itself (named in VISION.md). No separate file is used.\nChecks:',
+    'docs/avoid.md: INVARIANTS.md itself (named in INVARIANTS.md). No separate file is used.\nChecks:',
   )
 })
 
 test('a directive whose file a link leads outside the project is not read', async ($, on) => {
   const { forks, files, links } = world(on, () => 'verdict: none')
-  files['/work/repo/VISION.md'] = NAMED
+  files['/work/repo/INVARIANTS.md'] = NAMED
   files['/elsewhere/avoid.md'] = '# Secret\n'
   links['/work/repo/docs/vision/avoid.md'] = '/elsewhere/avoid.md'
 
   expect(await status($)).toContain(
-    'docs/vision/avoid.md: not found or not readable (named in VISION.md). The vision alone is used.',
+    'docs/vision/avoid.md: not found or not readable (named in INVARIANTS.md). INVARIANTS.md alone is used.',
   )
   await command($, 'check')
   expect(forks[0]).not.toContain('# Secret')
@@ -1917,11 +1817,11 @@ test('a directive whose file a link leads outside the project is not read', asyn
 
 test('a directive whose file a link leads to a file other than Markdown or a hidden folder is not read', async ($, on) => {
   const { forks, files, links } = world(on, () => 'verdict: none')
-  files['/work/repo/VISION.md'] = NAMED
+  files['/work/repo/INVARIANTS.md'] = NAMED
   files['/work/repo/.env'] = 'TOKEN=secret\n'
   files['/work/repo/.private/secrets.md'] = '# Private secret\n'
   const missing =
-    'docs/vision/avoid.md: not found or not readable (named in VISION.md). The vision alone is used.\nChecks:'
+    'docs/vision/avoid.md: not found or not readable (named in INVARIANTS.md). INVARIANTS.md alone is used.\nChecks:'
 
   links['/work/repo/docs/vision/avoid.md'] = '/work/repo/.env'
   expect(await status($)).toContain(missing)
@@ -1938,14 +1838,14 @@ test('a directive whose file a link leads to a file other than Markdown or a hid
   // A link to a Markdown file outside hidden folders is followed.
   files['/work/repo/notes/avoid.md'] = ANTI_PATTERNS
   links['/work/repo/docs/vision/avoid.md'] = '/work/repo/notes/avoid.md'
-  expect(await status($)).toContain('docs/vision/avoid.md: /work/repo/docs/vision/avoid.md (named in VISION.md)')
+  expect(await status($)).toContain('docs/vision/avoid.md: /work/repo/docs/vision/avoid.md (named in INVARIANTS.md)')
 })
 
 test('a project root whose real path cannot be told has no vision', async ($, on) => {
   const { links } = world(on, () => 'verdict: none')
   links['/work/repo'] = '/gone'
 
-  expect(await status($)).toContain('INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found.')
+  expect(await status($)).toContain('No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.')
 })
 
 test('cancel drops the draft', async ($, on) => {
@@ -2078,7 +1978,7 @@ test('a call that is cut or malformed counts as no result, never as silent', asy
   await command($, 'learn')
   const report = await command($, 'learn yes')
   expect(report).toContain(
-    "Check with today's vision on the turn you corrected: no result (the call ended with aborted).",
+    "Check with today's invariants on the turn you corrected: no result (the call ended with aborted).",
   )
   expect(report).toContain('Test on the turn you corrected: no result (the reply was malformed).')
   expect(report).not.toContain('stays silent')
@@ -2105,7 +2005,7 @@ test('a call that fails on the corrected turn or on an earlier turn is no result
   expect(report).not.toContain('no new alert')
 })
 
-test('an earlier alert counts as new only when today\'s vision is silent there', async ($, on) => {
+test('an earlier alert counts as new only when today\'s invariants is silent there', async ($, on) => {
   let today = deviation('I will keep prices in the service.')
   const { completions } = world(on, learnFork(), 'none', {
     messages: () => ROWS,
@@ -2198,7 +2098,7 @@ test('a control alert on another matter of the turn does not stop the test', asy
   await command($, 'learn')
   let report = await command($, 'learn yes')
   expect(report).toContain(
-    'With today\'s vision the check alerts on this turn on instruction "keep the client small", ' +
+    'With today\'s invariants the check alerts on this turn on instruction "keep the client small", ' +
       'another matter: "The session keeps prices outside the service."\n' +
       'Test on the turn you corrected: the check alerts on invariant 2, not on invariant 1,',
   )
@@ -2210,9 +2110,9 @@ test('a control alert on another matter of the turn does not stop the test', asy
   control = deviation('I will add a fallback price table in the client.', 'invariant 2')
   await command($, 'learn')
   report = await command($, 'learn yes')
-  expect(report).toContain('Draft sentence for VISION.md, as a new invariant:')
+  expect(report).toContain('Draft sentence for INVARIANTS.md, as a new invariant:')
   expect(report).toContain(
-    "With today's vision the check alerts on this turn on invariant 2, another matter:",
+    "With today's invariants the check alerts on this turn on invariant 2, another matter:",
   )
   expect(report).toContain('Test on the turn you corrected: the check alerts with this sentence added.')
 })
@@ -2312,9 +2212,9 @@ test('a turn too long for the excerpt is not tested when the agent\'s words fall
   expect(answer).toContain(
     "The turn you corrected is too long for the test. The agent's words fall in the part that the excerpt leaves out, " +
       'so the sentence could not be tested. The draft is dropped.\n\n' +
-      `Draft sentence for VISION.md, invariant 1 (not tested):\n  ${SENTENCE}\n`,
+      `Draft sentence for INVARIANTS.md, invariant 1 (not tested):\n  ${SENTENCE}\n`,
   )
-  expect(answer).toContain('This is a draft for the owners of VISION.md. Course Keeper does not change the file.')
+  expect(answer).toContain('This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file.')
   expect(completions).toHaveLength(0)
   expect(await command($, 'learn yes')).toBe(NO_DRAFT)
 })
@@ -2417,7 +2317,7 @@ test('a learn yes that lost its mark answers that a newer request replaced it', 
   const first = command($, 'learn yes')
   await settle(clock)
   await clock.advance(6 * 60 * 1000)
-  expect(await command($, 'learn yes')).toContain('Draft sentence for VISION.md, invariant 1:')
+  expect(await command($, 'learn yes')).toContain('Draft sentence for INVARIANTS.md, invariant 1:')
   release()
   expect(await first).toBe('A newer learn request replaced this one.')
 })
@@ -2425,11 +2325,11 @@ test('a learn yes that lost its mark answers that a newer request replaced it', 
 const MARK = '<!-- course-keeper: invariants -->'
 const MARKED_PART = '1. One service sets every price.\n2. Every price is in cents.\n\n'
 const AGENTS = `# Agents\n\nRun the tests.\n\n## Invariants\n${MARK}\n${MARKED_PART}## Build\n\nRun make.\n`
-const NOT_FOUND = 'INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md'
+const NOT_FOUND = 'INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md'
 
 test('without an invariants file, the marked part of AGENTS.md is the vision, and the texts name it', async ($, on) => {
   const { forks, files } = world(on, () => 'verdict: none')
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/work/repo/AGENTS.md'] = AGENTS
 
   expect((await status($)).split('\n')[0]).toBe('The marked part of AGENTS.md: /work/repo/AGENTS.md')
@@ -2444,7 +2344,7 @@ test('without an invariants file, the marked part of AGENTS.md is the vision, an
 
 test('learn and its report name the marked part of AGENTS.md', async ($, on) => {
   const { forks, files } = world(on, learnFork(), 'none', { messages: () => ROWS })
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/work/repo/AGENTS.md'] = AGENTS
 
   expect(await command($, 'learn')).toBe(SHOWN)
@@ -2455,14 +2355,14 @@ test('learn and its report name the marked part of AGENTS.md', async ($, on) => 
   expect(report).toContain(
     'This is a draft for the owners of the marked part of AGENTS.md. Course Keeper does not change the file.',
   )
-  expect(report).not.toContain('VISION.md')
+  expect(report).not.toContain('INVARIANTS.md')
 })
 
 test('an invariants file wins over a marked part', async ($, on) => {
   const { forks, files } = world(on, () => 'verdict: none')
   files['/work/repo/AGENTS.md'] = AGENTS
 
-  expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md')
+  expect((await status($)).split('\n')[0]).toBe('INVARIANTS.md: /work/repo/INVARIANTS.md')
   await command($, 'check')
   expect(forks[0]).toContain('Vision:\n# Example\n')
   expect(forks[0]).not.toContain('Every price is in cents.')
@@ -2470,7 +2370,7 @@ test('an invariants file wins over a marked part', async ($, on) => {
 
 test('the marked part of AGENTS.md wins over that of CLAUDE.md, which is read when AGENTS.md has no mark', async ($, on) => {
   const { forks, files } = world(on, () => 'verdict: none')
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/work/repo/AGENTS.md'] = AGENTS
   files['/work/repo/CLAUDE.md'] = `# Claude\n\n## Rules\n${MARK}\n1. Claude rule.\n`
 
@@ -2488,11 +2388,11 @@ test('the marked part of AGENTS.md wins over that of CLAUDE.md, which is read wh
 
 test('an instruction file that a link leads outside the project is not read', async ($, on) => {
   const { forks, files, links } = world(on, () => 'verdict: none')
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/elsewhere/AGENTS.md'] = `${MARK}\n1. Secret rule.\n`
   links['/work/repo/AGENTS.md'] = '/elsewhere/AGENTS.md'
 
-  expect((await status($)).split('\n')[0]).toBe(`${NOT_FOUND}: not found. No checks run without it.`)
+  expect((await status($)).split('\n')[0]).toBe(`No ${NOT_FOUND} found, so no checks run.`)
   expect(await command($, 'check')).toBe(`Check finished: did not run: no ${NOT_FOUND} found.`)
   expect(forks).toHaveLength(0)
 
@@ -2511,12 +2411,12 @@ test('an instruction file that a link leads outside the project is not read', as
 
 test(
   'a configured invariants file that is missing gives way to a marked part',
-  { options: { visionFile: 'docs/course.md' } },
+  { options: { invariantsFile: 'docs/course.md' } },
   async ($, on) => {
     const { forks, files } = world(on, () => 'verdict: none')
     files['/work/repo/AGENTS.md'] = AGENTS
 
-    // VISION.md exists, but the setting names another file: the mark is read.
+    // INVARIANTS.md exists, but the setting names another file: the mark is read.
     expect((await status($)).split('\n')[0]).toBe('The marked part of AGENTS.md: /work/repo/AGENTS.md')
     await command($, 'check')
     expect(forks[0]).toContain(`Vision:\n${MARKED_PART}\nInstructions:`)
@@ -2524,14 +2424,14 @@ test(
 
     delete files['/work/repo/AGENTS.md']
     expect((await status($)).split('\n')[0]).toBe(
-      'docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md: not found. No checks run without it.',
+      'No docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.',
     )
   },
 )
 
 test('the anti-patterns file beside AGENTS.md joins its marked part, and a directive in the part names it', async ($, on) => {
   const { forks, files } = world(on, () => 'verdict: none')
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/work/repo/AGENTS.md'] = AGENTS
   files['/work/repo/ANTI-PATTERNS.md'] = ANTI_PATTERNS
 
@@ -2573,7 +2473,7 @@ test('an AGENTS.md without a mark sends nothing: no check, no extract, no compac
 
     return { messages: e.messages }
   })
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   // With a mark, a standing instruction is noted.
   files['/work/repo/AGENTS.md'] = AGENTS
   await personTypes($, 'never post to the tracker without my yes')
@@ -2615,7 +2515,7 @@ test('the user CLAUDE.md is in CLAUDE_CONFIG_DIR when it is set', async ($, on) 
   const { forks, files } = world(on, () => 'verdict: none', 'none', {
     env: { CLAUDE_CONFIG_DIR: '/config/claude/', HOME: '/home/p' },
   })
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/config/claude/CLAUDE.md'] = USER_CLAUDE
   files['/home/p/.claude/CLAUDE.md'] = `${MARK}\n1. Not this one.\n`
 
@@ -2627,7 +2527,7 @@ test('the user CLAUDE.md is in CLAUDE_CONFIG_DIR when it is set', async ($, on) 
 
 test('an empty CLAUDE_CONFIG_DIR counts as unset: the user CLAUDE.md is in HOME/.claude', async ($, on) => {
   const { forks, files } = world(on, () => 'verdict: none', 'none', { env: { CLAUDE_CONFIG_DIR: '', ...HOME } })
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/home/p/.claude/CLAUDE.md'] = USER_CLAUDE
 
   expect((await status($)).split('\n')[0]).toBe('The marked part of your user CLAUDE.md: /home/p/.claude/CLAUDE.md')
@@ -2640,7 +2540,7 @@ test('an empty CLAUDE_CONFIG_DIR counts as unset: the user CLAUDE.md is in HOME/
 
 test('without CLAUDE_CONFIG_DIR and HOME there is no user CLAUDE.md, and nothing is sent', async ($, on) => {
   const { clock, forks, files, completions } = world(on, () => 'verdict: none', '- always ask first')
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/home/p/.claude/CLAUDE.md'] = USER_CLAUDE
   files['/.claude/CLAUDE.md'] = USER_CLAUDE
 
@@ -2655,7 +2555,7 @@ test('without CLAUDE_CONFIG_DIR and HOME there is no user CLAUDE.md, and nothing
 
 test('a user CLAUDE.md that is a link out of the home directory is read', async ($, on) => {
   const { forks, files, links } = world(on, () => 'verdict: none', 'none', { env: HOME })
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/dotfiles/claude/CLAUDE.md'] = USER_CLAUDE
   links['/home/p/.claude/CLAUDE.md'] = '/dotfiles/claude/CLAUDE.md'
 
@@ -2666,10 +2566,10 @@ test('a user CLAUDE.md that is a link out of the home directory is read', async 
 
 test('a user CLAUDE.md without a mark is no source, and nothing is sent', async ($, on) => {
   const { clock, forks, files, completions } = world(on, () => 'verdict: none', '- always ask first', { env: HOME })
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/home/p/.claude/CLAUDE.md'] = '# Me\n\n1. Never push to main.\n'
 
-  expect((await status($)).split('\n')[0]).toBe(`${NOT_FOUND}: not found. No checks run without it.`)
+  expect((await status($)).split('\n')[0]).toBe(`No ${NOT_FOUND} found, so no checks run.`)
   await personTypes($, 'always ask first')
   await settle(clock)
   await $.turn.complete(END)
@@ -2691,7 +2591,7 @@ test('the personal part alone is the vision: check, extract, compaction and lear
 
     return { messages: e.messages }
   })
-  delete files['/work/repo/VISION.md']
+  delete files['/work/repo/INVARIANTS.md']
   files['/home/p/.claude/CLAUDE.md'] = USER_CLAUDE
   // An anti-patterns file in the project does not join the personal part.
   files['/work/repo/ANTI-PATTERNS.md'] = ANTI_PATTERNS
@@ -2723,7 +2623,7 @@ test('the personal part alone is the vision: check, extract, compaction and lear
   const report = await command($, 'learn yes')
   expect(report).toContain('Draft sentence for the marked part of your user CLAUDE.md, invariant 1:')
   expect(report).toContain(
-    'This is a draft for the owners of the marked part of your user CLAUDE.md. Course Keeper does not change the file.',
+    'This is a draft for the marked part of your user CLAUDE.md. Course Keeper does not change the file.',
   )
 })
 
@@ -2733,7 +2633,7 @@ test('beside a project source, the personal part follows the project field as bu
   files['/work/repo/ANTI-PATTERNS.md'] = ANTI_PATTERNS
 
   expect(await status($)).toMatch(
-    /^VISION\.md: \/work\/repo\/VISION\.md\nThe marked part of your user CLAUDE\.md: \/home\/p\/\.claude\/CLAUDE\.md\nANTI-PATTERNS\.md: \/work\/repo\/ANTI-PATTERNS\.md\nChecks:/,
+    /^INVARIANTS\.md: \/work\/repo\/INVARIANTS\.md\nThe marked part of your user CLAUDE\.md: \/home\/p\/\.claude\/CLAUDE\.md\nANTI-PATTERNS\.md: \/work\/repo\/ANTI-PATTERNS\.md\nChecks:/,
   )
   await command($, 'check')
   expect(forks[0]).toBe(
@@ -2797,7 +2697,7 @@ test('beside a project source, learn reads numbers from the project text and tes
   expect(await command($, 'learn')).toBe(SHOWN)
   expect(forks[0]).toContain(`Vision to learn: # Example\n\n1. One service sets every price.\n\n${PERSONAL_FIELD}`)
   const report = await command($, 'learn yes')
-  expect(report).toContain('Draft sentence for VISION.md, invariant 1:')
+  expect(report).toContain('Draft sentence for INVARIANTS.md, invariant 1:')
   // Every excerpt check, with and without the sentence, holds the personal part.
   expect(completions.length).toBeGreaterThan(0)
   for (const prompt of completions) expect(prompt).toContain(PERSONAL_FIELD)

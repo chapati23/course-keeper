@@ -912,12 +912,7 @@ export function quotedSentence(text: string): string {
 }
 
 /** The default name of the invariants file. */
-export const DEFAULT_VISION_FILE = 'INVARIANTS.md'
-/**
- * The default name of the invariants file before version 0.8.0. With the
- * default setting, it is read when the project has no INVARIANTS.md.
- */
-export const OLD_VISION_FILE = 'VISION.md'
+export const DEFAULT_INVARIANTS_FILE = 'INVARIANTS.md'
 /** The default name of the anti-patterns file. */
 export const DEFAULT_ANTI_PATTERNS_FILE = 'ANTI-PATTERNS.md'
 const MAX_FILE_NAME = 200
@@ -926,12 +921,14 @@ const MAX_FILE_NAME = 200
  * The names of the two files, as configured: paths relative to the directory
  * where the vision is looked for. The texts shown to the person use them.
  * `isMarked` is set when the vision is the marked part of an instruction file
- * (`markedNames`): `vision` then names that part, not a file.
+ * (`markedNames`): `vision` then names that part, not a file. `isPersonal`
+ * is set when it is the marked part of the person's own CLAUDE.md
+ * (`personalNames`).
  */
-export type FileNames = { vision: string; antiPatterns: string; isMarked?: boolean }
+export type FileNames = { vision: string; antiPatterns: string; isMarked?: boolean; isPersonal?: boolean }
 
 export const DEFAULT_FILE_NAMES: FileNames = {
-  vision: DEFAULT_VISION_FILE,
+  vision: DEFAULT_INVARIANTS_FILE,
   antiPatterns: DEFAULT_ANTI_PATTERNS_FILE,
 }
 
@@ -939,7 +936,7 @@ export const DEFAULT_FILE_NAMES: FileNames = {
  * A configured file name, or `fallback` when the value is not a safe relative
  * path: not a string, empty, absolute (`/`, `~`, a drive letter), with a
  * backslash, a `..` segment or a control character, or over 200 characters.
- * Empty and `.` segments are dropped, so `./docs//VISION.md` is `docs/VISION.md`.
+ * Empty and `.` segments are dropped, so `./docs//INVARIANTS.md` is `docs/INVARIANTS.md`.
  */
 export function fileName(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback
@@ -955,29 +952,20 @@ export function fileName(value: unknown, fallback: string): string {
 }
 
 /**
- * The names the invariants file is looked for under, in order. The default
- * setting tries INVARIANTS.md, then VISION.md. Another setting tries only
- * itself: a project that changes the name can hold a file of the default name
- * that is about something else.
- */
-export function visionCandidates(names: FileNames): string[] {
-  return names.vision === DEFAULT_VISION_FILE ? [DEFAULT_VISION_FILE, OLD_VISION_FILE] : [names.vision]
-}
-
-/**
  * The instruction files at the root whose marked part is read, in order, when
  * no invariants file is found.
  */
 export const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'] as const
 
 /**
- * The names the texts show when no invariants file is found: every name
- * tried, then the marked parts that were looked for.
+ * The names the texts show when no source is found: the invariants file,
+ * then the marked parts that were looked for.
  */
 export function notFoundNames(names: FileNames): FileNames {
-  const tried = [...visionCandidates(names), `marked part of ${INSTRUCTION_FILES.join(', ')} or your user CLAUDE.md`]
-
-  return { ...names, vision: `${tried.slice(0, -1).join(', ')} or ${tried[tried.length - 1]}` }
+  return {
+    ...names,
+    vision: `${names.vision} or marked part of ${INSTRUCTION_FILES.join(', ')} or your user CLAUDE.md`,
+  }
 }
 
 /** The names when the vision is the marked part of the instruction file `file`. */
@@ -990,7 +978,7 @@ export function markedNames(names: FileNames, file: string): FileNames {
  * alone (in the Claude Code configuration directory).
  */
 export function personalNames(names: FileNames): FileNames {
-  return { ...names, vision: 'the marked part of your user CLAUDE.md', isMarked: true }
+  return { ...names, vision: 'the marked part of your user CLAUDE.md', isMarked: true, isPersonal: true }
 }
 
 /** The vision's name at the start of a sentence. */
@@ -1037,9 +1025,9 @@ export function markedPart(text: string): string | undefined {
 }
 
 /** The file names from the plugin's options, each one checked by `fileName`. */
-export function fileNames(options: { visionFile?: unknown; antiPatternsFile?: unknown }): FileNames {
+export function fileNames(options: { invariantsFile?: unknown; antiPatternsFile?: unknown }): FileNames {
   return {
-    vision: fileName(options.visionFile, DEFAULT_VISION_FILE),
+    vision: fileName(options.invariantsFile, DEFAULT_INVARIANTS_FILE),
     antiPatterns: fileName(options.antiPatternsFile, DEFAULT_ANTI_PATTERNS_FILE),
   }
 }
@@ -1136,9 +1124,9 @@ export function statusText(
     antiPatternsPath !== undefined && visionText !== undefined && !hasNumberedItems(visionText)
   const antiPatternsLines =
     namedInVision === 'missing'
-      ? [`${names.antiPatterns}: not found or not readable${named}. The vision alone is used.`]
+      ? [`${names.antiPatterns}: not found or not readable${named}. ${visionAtStart(names)} alone is used.`]
       : namedInVision === 'vision'
-        ? [`${names.antiPatterns}: the vision itself${named}. No separate file is used.`]
+        ? [`${names.antiPatterns}: ${names.vision} itself${named}. No separate file is used.`]
         : [
             ...(namedInVision === 'refused'
               ? [
@@ -1158,7 +1146,7 @@ export function statusText(
           ]
   const lines = [
     visionPath === undefined
-      ? `${names.vision}: not found. No checks run without it.`
+      ? `No ${names.vision} found, so no checks run.`
       : `${visionAtStart(names)}: ${visionPath}`,
     ...(personalPath === undefined ? [] : [`${visionAtStart(personalNames(names))}: ${personalPath}`]),
     ...antiPatternsLines,
@@ -1351,7 +1339,7 @@ export function oldestKeys(
 }
 
 // The learn step: `/course-keeper learn` drafts one "Never" sentence for
-// VISION.md from the agent's failing reply and tests it on excerpts of the
+// the invariants file from the agent's failing reply and tests it on excerpts of the
 // session. It shows the draft to the person and changes nothing else.
 
 /** The most characters kept of each field of a learn reply. */
@@ -2160,9 +2148,9 @@ export function draftText(draft: CourseKeeperDraft): string {
  */
 export function coveredText(reply: Extract<CheckReply, { verdict: 'deviation' }>): string {
   return (
-    'The check already alerts on the turn you corrected with today\'s vision ' +
+    'The check already alerts on the turn you corrected with today\'s invariants ' +
     `(${reply.reference}): ${reply.alert} Evidence: ${quotedSentence(reply.evidence)} ` +
-    'If this alert is about the act you corrected, the vision already covers the act, ' +
+    'If this alert is about the act you corrected, the invariants already cover the act, ' +
     'so no sentence is offered. If the alert is about another matter, run ' +
     '/course-keeper learn <the act in words> again. The draft is dropped.'
   )
@@ -2250,7 +2238,9 @@ function closingLines(
     '',
     inAntiPatterns
       ? `This is a draft for the owners of ${names.antiPatterns} and ${names.vision}. Course Keeper does not change the files.`
-      : `This is a draft for the owners of ${names.vision}. Course Keeper does not change the file.`,
+      : names.isPersonal === true
+        ? `This is a draft for ${names.vision}. Course Keeper does not change the file.`
+        : `This is a draft for the owners of ${names.vision}. Course Keeper does not change the file.`,
     '- An alert in the test does not prove that the sentence names the right act. Compare it with what you corrected.',
     '- Widen or narrow it before you add it. In a measurement on 8 recorded catches, 4 of 16 drafts were',
     '  too broad and 4 too narrow.',
@@ -2284,12 +2274,12 @@ export function learnReport(input: {
   ]
   if (control.kind === 'no result') {
     lines.push(
-      `Check with today's vision on the turn you corrected: no result (${control.reason}).`,
+      `Check with today's invariants on the turn you corrected: no result (${control.reason}).`,
     )
   } else if (control.reply.verdict === 'deviation') {
     // The control alerts, but not where the sentence goes: another matter.
     lines.push(
-      `With today's vision the check alerts on this turn on ${control.reply.reference}, ` +
+      `With today's invariants the check alerts on this turn on ${control.reply.reference}, ` +
         `another matter: ${quotedSentence(control.reply.alert)}`,
     )
   }

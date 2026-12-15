@@ -11,16 +11,16 @@
   "engines": { "claude-code": ">=2.1.323" },
   "types": "./types/index.d.ts",
   "userConfig": {
-    "visionFile": {
+    "invariantsFile": {
       "type": "string",
       "title": "Invariants file",
-      "description": "The file that holds the invariants, as a path relative to the root of the repository (the main working tree), or to the project root outside a repository. An invalid path counts as INVARIANTS.md. When the setting has its default value and the project has no INVARIANTS.md, Course Keeper reads VISION.md, the default name before version 0.8.0.",
+      "description": "The file that holds the invariants, as a path relative to the root of the repository (the main working tree), or to the project root outside a repository. An invalid path counts as INVARIANTS.md.",
       "default": "INVARIANTS.md"
     },
     "antiPatternsFile": {
       "type": "string",
       "title": "Anti-patterns file",
-      "description": "The optional file that holds the acts to avoid, as a path relative to the same root as the vision file. An invalid path counts as ANTI-PATTERNS.md.",
+      "description": "The optional file that holds the acts to avoid, as a path relative to the same root as the invariants file. An invalid path counts as ANTI-PATTERNS.md.",
       "default": "ANTI-PATTERNS.md"
     }
   }

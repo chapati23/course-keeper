@@ -50,7 +50,7 @@ export type CourseKeeperCheck = {
 }
 
 /**
- * A draft sentence for VISION.md that `/course-keeper learn` made and that
+ * A draft sentence for the invariants file that `/course-keeper learn` made and that
  * waits for the person's `/course-keeper learn yes`.
  */
 export type CourseKeeperDraft = {
