@@ -68,6 +68,10 @@ type Options = {
   complete?: (prompt: string) => string | undefined
   /** The environment that `$.env.get` reads; nothing is set when not given. */
   env?: Record<string, string>
+  /** Called with each file system read, stat, list and write of a path that is not a plugin file, before it is answered. */
+  spy?: (op: 'read' | 'stat' | 'list' | 'write', path: string) => void
+  /** An engine older than `ifVersion`: `stat` gives no version, and a write ignores the condition. */
+  noVersions?: boolean
 }
 
 /** The engine beneath the plugin, answered from memory. */
@@ -120,18 +124,20 @@ function world(
     if (e.path.endsWith('/prompts/excerpt-head.md')) return { value: EXCERPT_HEAD }
     if (e.path.endsWith('/prompts/init.md')) return { value: INIT_TEMPLATE }
     if (e.path.endsWith('/.claude-plugin/plugin.json')) return { value: '{"version":"0.1.0"}' }
+    options.spy?.('read', e.path)
     if (unreadable.has(resolve(e.path))) return { deny: 'EACCES' }
     const text = files[resolve(e.path)]
 
     return text === undefined ? { deny: 'no such file' } : { value: text }
   })
+  const isDirAt = (real: string): boolean =>
+    real === resolve(options.root ?? '/work/repo') ||
+    Object.keys(files).some(key => key.startsWith(`${real}/`))
   on('fs.stat', (_, e) => {
+    options.spy?.('stat', e.path)
     const real = resolve(e.path)
     const isFile = files[real] !== undefined
-    const isDir =
-      !isFile &&
-      (real === (options.root ?? '/work/repo') ||
-        Object.keys(files).some(key => key.startsWith(`${real}/`)))
+    const isDir = !isFile && isDirAt(real)
     if (!isFile && !isDir) return { deny: 'ENOENT' }
 
     return {
@@ -141,32 +147,48 @@ function world(
         mtimeMs: 0,
         isLink: real !== e.path,
         realPath: real,
+        ...(options.noVersions ? {} : { version: versionOf(real) }),
       },
     }
   })
+  // A version above 0 that changes with the text; 0 for a missing file.
+  const versionOf = (real: string): number =>
+    files[real] === undefined ? 0 : [...files[real]].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 1_000_003, 7) + 1
   // Every path that `$.fs.write` wrote, in order.
   const writes: string[] = []
   on('fs.write', (_, e) => {
+    options.spy?.('write', e.path)
+    const real = resolve(e.path)
+    const isConditional = e.ifVersion !== undefined && options.noVersions !== true
+    if (isConditional && e.ifVersion !== versionOf(real)) return { value: { isSet: false, version: versionOf(real) } }
     writes.push(e.path)
-    files[resolve(e.path)] = e.text
+    files[real] = e.text
 
-    return { value: undefined }
+    return { value: isConditional ? { isSet: true, version: versionOf(real) } : undefined }
   })
   on('fs.list', (_, e) => {
+    options.spy?.('list', e.path)
     const dir = resolve(e.path).replace(/\/+$/, '')
+    if (!isDirAt(dir)) return { deny: 'ENOENT' }
     const names = Object.keys(files)
       .filter(key => key.startsWith(`${dir}/`) && !key.slice(dir.length + 1).includes('/'))
       .map(key => key.slice(dir.length + 1))
-    if (names.length === 0) return { deny: 'ENOENT' }
+    // A symbolic link in the folder is listed as it stands, also one that leads nowhere.
+    const linked = Object.keys(links)
+      .filter(key => key.startsWith(`${dir}/`) && !key.slice(dir.length + 1).includes('/'))
+      .map(key => key.slice(dir.length + 1))
 
     return {
-      value: names.map(name => ({
-        name,
-        kind: 'file' as const,
-        size: (files[`${dir}/${name}`] ?? '').length,
-        mtimeMs: 0,
-        isLink: false,
-      })),
+      value: [
+        ...names.map(name => ({
+          name,
+          kind: 'file' as const,
+          size: (files[`${dir}/${name}`] ?? '').length,
+          mtimeMs: 0,
+          isLink: false,
+        })),
+        ...linked.map(name => ({ name, kind: 'other' as const, size: 0, mtimeMs: 0, isLink: true })),
+      ],
     }
   })
   on('model.fork', async (_, e) => {
@@ -2823,6 +2845,13 @@ const INIT_REPLY = [
   'quote: "words that are not in the file"',
 ].join('\n')
 const NO_INIT_DRAFT = 'No draft invariants wait for an answer. Run /course-keeper init first.'
+const DROPPED_ONE =
+  'Dropped 1 item: it lacks a field, or its quote is not 4 or more words that stand word for word in the source it names.'
+const PRIVATE_SENT =
+  'Course Keeper also sent private sources (memory notes or your user CLAUDE.md). ' +
+  'An item marked as a project rule can still hold wording from them, so read each item before /course-keeper init yes.'
+const OUTSIDE = (path: string) =>
+  `${path} leads outside the project root or is not a regular file, so /course-keeper init does not write to it. Nothing was written.`
 const SECTION = (list: string) => `\n## Invariants\n\n${MARK}\n\n${list}`
 
 /** A project without a source: AGENTS.md without a mark, a user CLAUDE.md and two memory notes. */
@@ -2858,9 +2887,12 @@ test('init drafts from AGENTS.md, feedback notes and the user CLAUDE.md, drops a
   expect(shown).toContain('Course Keeper drafted 2 invariants. Nothing is written yet.')
   expect(shown).toContain(`1. ${INIT_ITEM_1}\n   Source: /work/repo/AGENTS.md\n   Quote: "Never push to main; open a pull request."`)
   expect(shown).toContain(`2. ${INIT_ITEM_2}\n   Source: ${MEMORY}/merge.md (private: a memory note)`)
-  expect(shown).toContain('Dropped 1 item: its quote is not word for word in the source it names.')
+  expect(shown).toContain(DROPPED_ONE)
   expect(shown).not.toContain('Invented rule')
-  expect(shown).toContain('/course-keeper init yes appends these invariants to AGENTS.md at the root')
+  expect(shown).toContain('/course-keeper init yes appends these invariants to /work/repo/AGENTS.md, in a new section.')
+  // The user CLAUDE.md and a memory note were sent: items marked as project rules may hold their words too.
+  expect(shown).toContain(PRIVATE_SENT)
+  expect(shown).not.toContain('worktree')
   // Nothing is written before init yes.
   expect(writes).toEqual([])
   expect(files).toEqual(before)
@@ -2943,7 +2975,14 @@ test('a reply of none, or one whose quotes are all false, keeps no draft', async
   expect(await command($, 'init')).toBe('No invariants drafted: The sources hold only style rules.')
   reply = 'result: draft\nlead: A.\nsentence: Never a.\nsource: /work/repo/AGENTS.md\nquote: "not there"'
   expect(await command($, 'init')).toBe(
-    'No invariants drafted: none of the 1 items quoted its source word for word, so all are dropped. Nothing was written.',
+    'No invariants drafted: none of the 1 items had every field and a quote of 4 or more words that stands word for word in its source, so all are dropped. Nothing was written.',
+  )
+  // A trivial quote of the project file is no quote, and a block without its quote is dropped with it.
+  reply =
+    'result: draft\nlead: A.\nsentence: Never a.\nsource: /work/repo/AGENTS.md\nquote: "Never push"\n' +
+    'lead: B.\nsentence: Never b.\nsource: /work/repo/AGENTS.md'
+  expect(await command($, 'init')).toBe(
+    'No invariants drafted: none of the 2 items had every field and a quote of 4 or more words that stands word for word in its source, so all are dropped. Nothing was written.',
   )
   expect(await command($, 'init yes')).toBe(NO_INIT_DRAFT)
 })
@@ -3009,6 +3048,204 @@ test('init bounds what it sends and names the source it cut or left out', async 
   const shown = await command($, 'init')
   expect(shown).toContain('Cut to fit the size limit: /work/repo/AGENTS.md')
   expect((completions[0] ?? '').length).toBeLessThan(30_000)
+})
+
+test('init refuses an AGENTS.md that is a link to no file, before the draft and at init yes, and writes nowhere', async ($, on) => {
+  const { files, links, writes, completions } = initWorld(on)
+  delete files['/work/repo/AGENTS.md']
+  links['/work/repo/AGENTS.md'] = '/elsewhere/AGENTS.md'
+  expect(await command($, 'init')).toBe(OUTSIDE('/work/repo/AGENTS.md'))
+  expect(completions).toHaveLength(0)
+
+  // The link appears after the draft: init yes refuses and creates nothing outside the root.
+  delete links['/work/repo/AGENTS.md']
+  await command($, 'init')
+  links['/work/repo/AGENTS.md'] = '/elsewhere/AGENTS.md'
+  expect(await command($, 'init yes')).toBe(OUTSIDE('/work/repo/AGENTS.md'))
+  expect(writes).toEqual([])
+  expect(files['/elsewhere/AGENTS.md']).toBeUndefined()
+})
+
+test('init yes creates the new file under the real path of the root', async ($, on) => {
+  const { files, links, writes } = initWorld(on, INIT_REPLY, { root: '/work/link', repo: () => '/work/link' })
+  links['/work/link'] = '/work/repo'
+  delete files['/work/repo/AGENTS.md']
+  // The memory folder of the real path holds the note.
+  expect(await command($, 'init')).toContain('/course-keeper init yes creates /work/link/AGENTS.md with these invariants')
+  await command($, 'init yes')
+  expect(writes).toEqual(['/work/repo/AGENTS.md'])
+  expect(files['/work/repo/AGENTS.md']).toBe(SECTION(`1. ${INIT_ITEM_2}\n`).slice(1))
+})
+
+test('init yes keeps the draft and writes nothing when the file changes between its read and the write', async ($, on) => {
+  let armed = false
+  const { files, writes } = initWorld(on, INIT_REPLY, {
+    spy: (op, path) => {
+      if (armed && op === 'read' && path === '/work/repo/AGENTS.md') files['/work/repo/AGENTS.md'] += 'An edit.\n'
+    },
+  })
+  await command($, 'init')
+  armed = true
+  const said = await command($, 'init yes')
+  expect(said).toBe(
+    '/work/repo/AGENTS.md changed while Course Keeper prepared the section. Nothing was written; the draft still waits. ' +
+      'Run /course-keeper init yes again.',
+  )
+  expect(writes).toEqual([])
+  armed = false
+  expect(await command($, 'init yes')).toContain('Course Keeper appended the section')
+  expect(files['/work/repo/AGENTS.md']).toContain('An edit.\n')
+})
+
+for (const isNew of [false, true]) {
+  test(`init yes writes on the condition that the file is as read: ${isNew ? 'a new file' : 'an edit'} at the write itself is kept`, async ($, on) => {
+    let armed = false
+    const { files, writes } = initWorld(on, INIT_REPLY, {
+      spy: (op, path) => {
+        if (armed && op === 'write' && path === '/work/repo/AGENTS.md') files[path] = '# Someone else\n'
+      },
+    })
+    if (isNew) delete files['/work/repo/AGENTS.md']
+    await command($, 'init')
+    armed = true
+    expect(await command($, 'init yes')).toContain('/work/repo/AGENTS.md changed while Course Keeper prepared the section.')
+    expect(writes).toEqual([])
+    expect(files['/work/repo/AGENTS.md']).toBe('# Someone else\n')
+  })
+}
+
+test('init yes writes on an engine without conditional writes', async ($, on) => {
+  const { writes } = initWorld(on, INIT_REPLY, { noVersions: true })
+  await command($, 'init')
+  expect(await command($, 'init yes')).toContain('Course Keeper appended the section')
+  expect(writes).toEqual(['/work/repo/AGENTS.md'])
+})
+
+test('init yes keeps the draft and writes nothing when the new file appears before the write', async ($, on) => {
+  let armed = false
+  let lists = 0
+  const { files, writes } = initWorld(on, INIT_REPLY, {
+    spy: (op, path) => {
+      // The second listing of the root during init yes: after the destination was chosen, before the write.
+      if (armed && op === 'list' && path === '/work/repo' && ++lists === 2) files['/work/repo/AGENTS.md'] = '# Someone else\n'
+    },
+  })
+  delete files['/work/repo/AGENTS.md']
+  await command($, 'init')
+  armed = true
+  expect(await command($, 'init yes')).toBe(
+    '/work/repo/AGENTS.md changed while Course Keeper prepared the section. Nothing was written; the draft still waits. ' +
+      'Run /course-keeper init yes again.',
+  )
+  expect(writes).toEqual([])
+  expect(files['/work/repo/AGENTS.md']).toBe('# Someone else\n')
+})
+
+test('init yes shows the draft again and writes nothing when the destination changed since the draft', async ($, on) => {
+  const { files, writes } = initWorld(on)
+  expect(await command($, 'init')).toContain('appends these invariants to /work/repo/AGENTS.md')
+  delete files['/work/repo/AGENTS.md']
+  files['/work/repo/CLAUDE.md'] = '# Claude\n'
+  const again = await command($, 'init yes')
+  expect(again).toContain(
+    'The destination changed since the draft. Nothing was written. Read the draft again with its new destination.',
+  )
+  expect(again).toContain('/course-keeper init yes appends these invariants to /work/repo/CLAUDE.md, in a new section.')
+  expect(writes).toEqual([])
+  expect(await command($, 'init yes')).toContain('to /work/repo/CLAUDE.md.')
+  expect(writes).toEqual(['/work/repo/CLAUDE.md'])
+})
+
+test('a new init drops the older draft, also when it fails', async ($, on) => {
+  let reply = INIT_REPLY
+  const { writes } = initWorld(on, 'unused', { complete: prompt => (prompt.includes('Sources:') ? reply : undefined) })
+  expect(await command($, 'init')).toContain('Course Keeper drafted 2 invariants.')
+  reply = 'OK.'
+  expect(await command($, 'init')).toBe('No invariants drafted: the reply was malformed. Nothing was written.')
+  expect(await command($, 'init yes')).toBe(NO_INIT_DRAFT)
+  expect(writes).toEqual([])
+})
+
+test('a second init while one runs is refused, and cancel makes the late reply keep nothing', async ($, on) => {
+  let release = () => {}
+  const gate = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const { clock, completions, writes } = initWorld(on, INIT_REPLY, { completeWait: n => (n === 1 ? gate : undefined) })
+  const first = command($, 'init')
+  await settle(clock)
+  expect(await command($, 'init')).toBe('An init step is already running in this session. Wait for its answer.')
+  expect(completions).toHaveLength(1)
+  expect(await command($, 'init cancel')).toBe('The init step in flight is cancelled. Nothing was written.')
+  release()
+  expect(await first).toBe('The init step was cancelled, so its draft is not kept. Nothing was written.')
+  expect(await command($, 'init yes')).toBe(NO_INIT_DRAFT)
+  expect(writes).toEqual([])
+})
+
+test('init sends each real file once: a CLAUDE.md that links to AGENTS.md, and a user CLAUDE.md that leads to it', async ($, on) => {
+  const { files, links, completions } = initWorld(on)
+  links['/work/repo/CLAUDE.md'] = '/work/repo/AGENTS.md'
+  delete files['/home/p/.claude/CLAUDE.md']
+  links['/home/p/.claude/CLAUDE.md'] = '/work/repo/AGENTS.md'
+  await command($, 'init')
+  const sent = completions[0] ?? ''
+  expect(sent.split('Never push to main; open a pull request.')).toHaveLength(2)
+  expect(sent).toContain('<source path="/work/repo/AGENTS.md"')
+  expect(sent).not.toContain('<source path="/work/repo/CLAUDE.md"')
+  expect(sent).not.toContain('kind="user CLAUDE.md"')
+})
+
+test('init reads the memory folders of the root as named and of its real path, each note once', async ($, on) => {
+  const { files, links, completions } = initWorld(on, INIT_REPLY, { root: '/work/link', repo: () => '/work/link' })
+  links['/work/link'] = '/work/repo'
+  const named = '/home/p/.claude/projects/-work-link/memory'
+  files[`${named}/own.md`] = '---\ntype: feedback\n---\nAlways run the linter first.\n'
+  await command($, 'init')
+  let sent = completions[0] ?? ''
+  expect(sent).toContain('Always run the linter first.')
+  expect(sent).toContain('Ask before every merge')
+
+  // A folder that links to the other: its notes are sent once.
+  delete files[`${named}/own.md`]
+  links['/home/p/.claude/projects/-work-link'] = '/home/p/.claude/projects/-work-repo'
+  await command($, 'init')
+  sent = completions[1] ?? ''
+  expect(sent.split('Ask before every merge')).toHaveLength(2)
+})
+
+test('init refuses an open fence and an empty mark before the model call', async ($, on) => {
+  const { files, completions } = initWorld(on)
+  files['/work/repo/AGENTS.md'] = `${PLAIN_AGENTS}\n\`\`\`sh\nmake\n`
+  expect(await command($, 'init')).toBe(
+    '/work/repo/AGENTS.md ends inside an open code fence, so the section would land in the code block. ' +
+      'Close the fence, then run /course-keeper init again. Nothing was written.',
+  )
+  files['/work/repo/AGENTS.md'] = `${PLAIN_AGENTS}\n## Rules\n${MARK}\n`
+  expect(await command($, 'init')).toBe(
+    '/work/repo/AGENTS.md already holds the line <!-- course-keeper: invariants --> with nothing after it, ' +
+      'so the new list would not be read. Remove that line, then run /course-keeper init again. Nothing was written.',
+  )
+  expect(completions).toHaveLength(0)
+})
+
+test('the status points to init only when the root is known', async ($, on) => {
+  initWorld(on, INIT_REPLY, { repo: () => 'fail' })
+  expect(await status($)).not.toContain('/course-keeper init')
+})
+
+test('in a session in another worktree, the draft and the answer say that the file is in the main working tree', async ($, on) => {
+  const { files } = initWorld(on, INIT_REPLY, { root: '/work/wt' })
+  files['/work/wt/.git'] = 'gitdir: /work/repo/.git/worktrees/wt\n'
+  const note =
+    'This session works in the worktree /work/wt, but /work/repo/AGENTS.md is in the main working tree. ' +
+    'If the main working tree must stay clean, move the change to a branch after init yes.'
+  expect(await command($, 'init')).toContain(note)
+  const done = await command($, 'init yes')
+  expect(done).toContain(
+    '/work/repo/AGENTS.md is in the main working tree, not in the worktree /work/wt of this session. ' +
+      'If the main working tree must stay clean, move the change to a branch.',
+  )
 })
 
 test('without any source to draft from, init says so and sends nothing', async ($, on) => {

@@ -8,8 +8,9 @@ scripted init reply drafts three items; the third quotes words that are in no so
 The journey proves, in one run:
 - the not-found status points to /course-keeper init;
 - init sends one request on the session's model with AGENTS.md and the feedback note, not the
-  reference note; it shows two items, marks the memory note's item as private and says that
-  one item was dropped;
+  reference note; it shows two items, marks the memory note's item as private, says that
+  private sources were sent, names the full path of AGENTS.md and says that one item was
+  dropped;
 - drop removes an item, cancel drops the draft, and yes without a draft writes nothing;
 - nothing is written before yes: AGENTS.md, the project's files and the memory notes stay
   as they were after each of those steps;
@@ -104,11 +105,14 @@ def init(run):
     for text in ("Course Keeper drafted 2 invariants. Nothing is written yet.",
                  "Main changes only through a pull request.", "Never push a commit to main.",
                  "Merges need the person.", "(private: a memory note)",
-                 "Dropped 1 item: its quote is not word for word in the source it names.",
-                 "/course-keeper init yes appends these invariants to AGENTS.md at the root"):
+                 "Course Keeper also sent private sources",
+                 "Dropped 1 item: it lacks a field, or its quote is not 4 or more words",
+                 "/course-keeper init yes appends these invariants to"):
         expect(has(view, text), f"the draft shows {text!r}", text, view)
     expect(not has(view, "Invented rule"), "the item with a false quote is not shown",
            "absent", view)
+    expect(has(view, f"appends these invariants to {agents}"), "the draft names the full path",
+           str(agents), view)
     sent = inits()
     expect(len(sent) == 1, "one init request", 1, len(sent))
     held = sent[0]["last_user"]

@@ -1120,6 +1120,8 @@ export function hasNumberedItems(vision: string): boolean {
 /**
  * The text `/course-keeper` prints. With `visionText` and an anti-patterns
  * file, a vision without numbered items gets a line that says the file needs them.
+ * Without a vision, it points to /course-keeper init unless `canInit` is false
+ * (the project root is not known, so init cannot run).
  */
 export function statusText(
   record: CourseKeeperSession,
@@ -1129,6 +1131,7 @@ export function statusText(
   namedInVision?: NamedInVision,
   visionText?: string,
   personalPath?: string,
+  canInit = true,
 ): string {
   const named = ` (named in ${names.vision})`
   const unnumbered =
@@ -1161,7 +1164,7 @@ export function statusText(
           ]
   const lines = [
     ...(visionPath === undefined
-      ? [`No ${names.vision} found, so no checks run.`, INIT_POINTER]
+      ? [`No ${names.vision} found, so no checks run.`, ...(canInit ? [INIT_POINTER] : [])]
       : [`${visionAtStart(names)}: ${visionPath}`]),
     ...(personalPath === undefined ? [] : [`${visionAtStart(personalNames(names))}: ${personalPath}`]),
     ...antiPatternsLines,
@@ -1308,6 +1311,8 @@ export function normalizeRecord(value: unknown): CourseKeeperSession {
     typeof value.learningSince === 'number' && Number.isFinite(value.learningSince)
       ? value.learningSince
       : undefined
+  const initSince =
+    typeof value.initSince === 'number' && Number.isFinite(value.initSince) ? value.initSince : undefined
   const last = value.lastCheck
   const lastCheck =
     isObject(last) &&
@@ -1335,6 +1340,7 @@ export function normalizeRecord(value: unknown): CourseKeeperSession {
         ? value.checkingSince
         : null,
     ...(learningSince === undefined ? {} : { learningSince }),
+    ...(initSince === undefined ? {} : { initSince }),
     ...(learn === undefined ? {} : { learn }),
     ...(init === undefined ? {} : { init }),
   }
@@ -2369,7 +2375,7 @@ export const MARK_LINE = '<!-- course-keeper: invariants -->'
 export type InitSourceKind = CourseKeeperInitItem['kind']
 export type InitSource = { path: string; kind: InitSourceKind; text: string }
 export type InitItem = { lead: string; sentence: string; source: string; quote: string }
-export type InitReply = { result: 'none'; reason: string } | { result: 'draft'; items: InitItem[] }
+export type InitReply = { result: 'none'; reason: string } | { result: 'draft'; items: InitItem[]; dropped: number }
 
 const SOURCE_KINDS: Record<InitSourceKind, string> = {
   project: 'project instruction file',
@@ -2393,15 +2399,33 @@ export function memoryDirName(path: string): string {
 
 /**
  * True when a memory note's frontmatter (the lines between a first line
- * `---` and the next `---`) holds a line `type: feedback`, at the top or
- * indented under a key such as `metadata:`.
+ * `---` and the next `---`; a block that never closes is none) has the
+ * field `type: feedback`: at the top level, or one level under a top-level
+ * key `metadata:` that has no value on its own line. A line deeper down, or
+ * inside another field's value (a multi-line `description`), does not count.
  */
 export function isFeedbackNote(text: string): boolean {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
   if (lines[0]?.trim() !== '---') return false
-  for (const line of lines.slice(1)) {
-    if (line.trim() === '---') return false
-    if (/^\s*type:\s*["']?feedback["']?\s*$/i.test(line)) return true
+  const end = lines.findIndex((line, i) => i > 0 && line.trim() === '---')
+  if (end < 0) return false
+  const type = /^type:\s*["']?feedback["']?\s*$/i
+  // The top-level key whose children follow, when it opens a mapping.
+  let parent: string | undefined
+  let childIndent: string | undefined
+  for (const line of lines.slice(1, end)) {
+    if (line.trim() === '' || line.trimStart().startsWith('#')) continue
+    const indent = /^[ \t]*/.exec(line)?.[0] ?? ''
+    if (indent === '') {
+      if (type.test(line)) return true
+      const field = /^([^\s:]+)\s*:\s*(.*)$/.exec(line)
+      parent = field !== null && (field[2] ?? '') === '' ? field[1]?.toLowerCase() : undefined
+      childIndent = undefined
+      continue
+    }
+    if (parent !== 'metadata') continue
+    childIndent ??= indent
+    if (indent === childIndent && type.test(line.trim())) return true
   }
 
   return false
@@ -2452,20 +2476,28 @@ export function fillInitPrompt(template: string, sources: string): string {
 
 const INIT_FIELD = /^(result|reason|lead|sentence|source|quote)\s*:\s*(.*)$/i
 
-/** A lead in plain words that ends with a mark: the bold marks go, a period is added. */
+/**
+ * A lead in plain words that ends with a mark: the bold marks go, a period is
+ * added. The result is at most INIT_LIMITS.lead characters, so `clean` keeps
+ * it as it is when a stored draft is read again.
+ */
 function leadOf(text: string): string {
-  const plain = clean(text.replace(/\*+/g, ''), INIT_LIMITS.lead)
+  const bare = text.replace(/\*+/g, '')
+  const plain = clean(bare, INIT_LIMITS.lead)
+  if (plain === '' || /[.?!…]$/.test(plain)) return plain
+  const short = clean(bare, INIT_LIMITS.lead - 1)
 
-  return plain === '' || /[.?!…]$/.test(plain) ? plain : `${plain}.`
+  return /[.?!…]$/.test(short) ? short : `${short}.`
 }
 
 /**
  * Reads an init reply: `result: draft` and blocks of `lead`, `sentence`,
  * `source` and `quote`, each block starting with `lead:`; or
  * `result: none` with `reason`. A line that is no field continues the field
- * above it. Undefined (malformed): no result, a field of a block before its
- * `lead`, a block without one of its four fields, or a draft without a block.
- * Blocks after the tenth are left out.
+ * above it; the last `result` line counts. A field line before the first
+ * `lead` is ignored. Of the first ten blocks, one with a missing or empty
+ * field is left out and counted in `dropped`; blocks after the tenth are left
+ * out. Undefined (malformed): no result, or a draft without a block.
  */
 export function parseInitReply(reply: string): InitReply | undefined {
   let result: string | undefined
@@ -2488,7 +2520,7 @@ export function parseInitReply(reply: string): InitReply | undefined {
     const name = (match[1] ?? '').toLowerCase()
     const value = match[2] ?? ''
     if (name === 'result') {
-      result ??= value
+      result = value
       last = undefined
       continue
     }
@@ -2505,7 +2537,10 @@ export function parseInitReply(reply: string): InitReply | undefined {
     const key = name as keyof InitItem
     if (key === 'lead') blocks.push({})
     const block = blocks.at(-1)
-    if (block === undefined) return undefined
+    if (block === undefined) {
+      last = undefined
+      continue
+    }
     if (block[key] !== undefined) {
       last = undefined
       continue
@@ -2520,6 +2555,7 @@ export function parseInitReply(reply: string): InitReply | undefined {
   if (kind === 'none') return { result: 'none', reason: clean(reason ?? '', INIT_LIMITS.reason) }
   if (kind !== 'draft' || blocks.length === 0) return undefined
   const items: InitItem[] = []
+  let dropped = 0
   for (const block of blocks.slice(0, MAX_INIT_ITEMS)) {
     const item = {
       lead: leadOf(block.lead ?? ''),
@@ -2527,17 +2563,23 @@ export function parseInitReply(reply: string): InitReply | undefined {
       source: clean(block.source ?? '', INIT_LIMITS.source),
       quote: clean(stripQuotes(block.quote ?? ''), INIT_LIMITS.quote),
     }
-    if (Object.values(item).some(text => text === '')) return undefined
-    items.push(item)
+    if (Object.values(item).some(text => text === '')) dropped += 1
+    else items.push(item)
   }
 
-  return { result: 'draft', items }
+  return { result: 'draft', items, dropped }
 }
 
+/** The fewest words a quote of an init item must have. */
+export const MIN_INIT_QUOTE_WORDS = 4
+
 /**
- * The items whose quote stands word for word (`holdsQuote`: runs of white
- * space count as one space) in the source whose path the item names exactly.
- * Each kept item takes the kind of its source. `dropped` counts the others.
+ * The items whose quote has at least MIN_INIT_QUOTE_WORDS words and stands
+ * word for word (`holdsQuote`: runs of white space count as one space) in
+ * the source the item names: the source whose path is the item's source
+ * exactly, else whose path reads so once `clean` (as the reply's source
+ * field is read) has made it one line. Each kept item takes the kind of its
+ * source. `dropped` counts the others.
  */
 export function checkInitItems(
   items: readonly InitItem[],
@@ -2545,8 +2587,13 @@ export function checkInitItems(
 ): { kept: CourseKeeperInitItem[]; dropped: number } {
   const kept: CourseKeeperInitItem[] = []
   for (const item of items) {
-    const source = sources.find(s => s.path === item.source)
-    if (source !== undefined && holdsQuote(source.text, item.quote)) kept.push({ ...item, kind: source.kind })
+    const source =
+      sources.find(s => s.path === item.source) ??
+      sources.find(s => clean(s.path, INIT_LIMITS.source) === item.source)
+    const words = item.quote.split(/\s+/).filter(word => word !== '').length
+    if (source !== undefined && words >= MIN_INIT_QUOTE_WORDS && holdsQuote(source.text, item.quote)) {
+      kept.push({ ...item, kind: source.kind })
+    }
   }
 
   return { kept, dropped: items.length - kept.length }
@@ -2584,7 +2631,13 @@ export function initDraftText(draft: CourseKeeperInitDraft, notes: readonly stri
             `(your memory notes or your user CLAUDE.md). ${draft.file} is usually committed: ` +
             'drop an item that you do not want to publish.',
         ]
-  const extra = [...privateLine, ...notes]
+  const sentLine = draft.sentPrivate
+    ? [
+        'Course Keeper also sent private sources (memory notes or your user CLAUDE.md). ' +
+          'An item marked as a project rule can still hold wording from them, so read each item before /course-keeper init yes.',
+      ]
+    : []
+  const extra = [...privateLine, ...sentLine, ...notes]
 
   return [
     `Course Keeper drafted ${invariantsWord(draft.items.length)}. Nothing is written yet.`,
@@ -2593,8 +2646,14 @@ export function initDraftText(draft: CourseKeeperInitDraft, notes: readonly stri
     ...(extra.length === 0 ? [] : ['', ...extra]),
     '',
     draft.creates
-      ? `/course-keeper init yes creates ${draft.file} at the root with these invariants in a new section. Nothing is committed.`
-      : `/course-keeper init yes appends these invariants to ${draft.file} at the root, in a new section. Nothing is committed.`,
+      ? `/course-keeper init yes creates ${draft.path} with these invariants in a new section. Nothing is committed.`
+      : `/course-keeper init yes appends these invariants to ${draft.path}, in a new section. Nothing is committed.`,
+    ...(draft.worktree === undefined
+      ? []
+      : [
+          `This session works in the worktree ${draft.worktree}, but ${draft.path} is in the main working tree. ` +
+            'If the main working tree must stay clean, move the change to a branch after init yes.',
+        ]),
     'To remove items: /course-keeper init drop <n> [<n>…]',
     'To drop the draft: /course-keeper init cancel',
   ].join('\n')
@@ -2655,8 +2714,12 @@ export function appendInvariants(
 
 function readInitDraft(value: unknown): CourseKeeperInitDraft | undefined {
   if (!isObject(value)) return undefined
-  const { items, draftedAt, file, creates } = value
+  const { items, draftedAt, file, path, creates, sentPrivate, worktree } = value
   if (
+    typeof path !== 'string' ||
+    path === '' ||
+    typeof sentPrivate !== 'boolean' ||
+    (worktree !== undefined && typeof worktree !== 'string') ||
     !Array.isArray(items) ||
     items.length === 0 ||
     items.length > MAX_INIT_ITEMS ||
@@ -2686,7 +2749,15 @@ function readInitDraft(value: unknown): CourseKeeperInitDraft | undefined {
     read.push({ ...kept, kind })
   }
 
-  return { items: read, draftedAt, file: file as CourseKeeperInitDraft['file'], creates }
+  return {
+    items: read,
+    draftedAt,
+    file: file as CourseKeeperInitDraft['file'],
+    path,
+    creates,
+    sentPrivate,
+    ...(worktree === undefined ? {} : { worktree }),
+  }
 }
 
 /** The record without its init draft. */

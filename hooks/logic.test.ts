@@ -93,6 +93,7 @@ import {
   INSTRUCTION_FILES,
 } from './logic'
 import {
+  INIT_LIMITS,
   MAX_INIT_ITEMS,
   MAX_INIT_MATERIAL,
   MAX_INIT_SOURCE,
@@ -2439,7 +2440,7 @@ describe('/course-keeper init', () => {
   const MARK = '<!-- course-keeper: invariants -->'
   const NOTE = '---\nname: no-push\nmetadata:\n  type: feedback\n---\nNever push to main; open a pull request.\n'
   const ITEM = { lead: 'Main changes only through a pull request.', sentence: 'Never push a commit to main.', source: '/r/AGENTS.md', quote: 'never push to main', kind: 'project' as const }
-  const DRAFT = { items: [ITEM, { ...ITEM, lead: 'Merges need the owner.', sentence: 'Never merge a pull request without approval.', source: '/h/.claude/projects/-r/memory/merge.md', quote: 'ask before merge', kind: 'memory' as const }], draftedAt: 1, file: 'AGENTS.md' as const, creates: false }
+  const DRAFT = { items: [ITEM, { ...ITEM, lead: 'Merges need the owner.', sentence: 'Never merge a pull request without approval.', source: '/h/.claude/projects/-r/memory/merge.md', quote: 'ask before merge', kind: 'memory' as const }], draftedAt: 1, file: 'AGENTS.md' as const, path: '/r/AGENTS.md', creates: false, sentPrivate: true }
 
   test('the memory folder of a project replaces every character that is not a letter or a digit with "-"', () => {
     expect(memoryDirName('/Users/p/code/agent-skills')).toBe('-Users-p-code-agent-skills')
@@ -2453,6 +2454,12 @@ describe('/course-keeper init', () => {
     expect(isFeedbackNote('---\ntype: reference\n---\ntype: feedback\n')).toBe(false)
     expect(isFeedbackNote('type: feedback\n')).toBe(false)
     expect(isFeedbackNote('# Index\n')).toBe(false)
+    expect(isFeedbackNote('---\nmetadata:\n  name: x\n  type: feedback\n---\n')).toBe(true)
+    // Only the frontmatter's own type field counts, in a block that closes.
+    expect(isFeedbackNote('---\ntype: feedback\nText without an end.\n')).toBe(false)
+    expect(isFeedbackNote('---\ndescription: |\n  Notes.\n  type: feedback\ntype: reference\n---\n')).toBe(false)
+    expect(isFeedbackNote('---\ndescription: A note\n  type: feedback\n---\n')).toBe(false)
+    expect(isFeedbackNote('---\nmetadata:\n  extra:\n    type: feedback\n---\n')).toBe(false)
   })
 
   test('the material holds each source in a source element, cut to its share, and names what was cut or left out', () => {
@@ -2496,14 +2503,42 @@ describe('/course-keeper init', () => {
         { lead: 'Main changes only through a pull request.', sentence: 'Never push a commit to main.', source: '/r/AGENTS.md', quote: 'never push to main' },
         { lead: 'Merges need the owner.', sentence: 'Never merge a pull request without approval.', source: '/m/merge.md', quote: 'ask before merge' },
       ],
+      dropped: 0,
     })
     expect(parseInitReply('result: none\nreason: The sources hold no rule.')).toEqual({ result: 'none', reason: 'The sources hold no rule.' })
     expect(parseInitReply('OK.')).toBeUndefined()
     expect(parseInitReply('result: draft')).toBeUndefined()
-    expect(parseInitReply('result: draft\nlead: A.\nsentence: Never b.\nsource: /r/AGENTS.md')).toBeUndefined()
-    expect(parseInitReply('result: draft\nsentence: Never b.\nlead: A.\nsource: /r/AGENTS.md\nquote: "b"')).toBeUndefined()
+    expect(parseInitReply('result: draft\nlead: A.\nsentence: Never b.\nsource: /r/AGENTS.md')).toEqual({ result: 'draft', items: [], dropped: 1 })
+    expect(parseInitReply('result: draft\nsentence: Never b.\nlead: A.\nsource: /r/AGENTS.md\nquote: "b"')).toEqual({ result: 'draft', items: [], dropped: 1 })
     const eleven = ['result: draft', ...Array.from({ length: 11 }, (_, i) => `lead: L${i}.\nsentence: Never ${i}.\nsource: /r/AGENTS.md\nquote: "q"`)].join('\n')
     expect((parseInitReply(eleven) as { items: unknown[] }).items).toHaveLength(MAX_INIT_ITEMS)
+  })
+
+  test('a block with a missing or empty field is dropped alone and counted; a field before the first lead is ignored; the last result wins', () => {
+    const good = 'lead: A.\nsentence: Never a.\nsource: /r/AGENTS.md\nquote: "q"'
+    expect(parseInitReply(`result: draft\nlead: B.\nsentence: Never b.\nsource: /r/AGENTS.md\n${good}`)).toEqual({
+      result: 'draft',
+      items: [{ lead: 'A.', sentence: 'Never a.', source: '/r/AGENTS.md', quote: 'q' }],
+      dropped: 1,
+    })
+    expect(parseInitReply(`result: draft\nlead: B.\nsentence:\nsource: /r/AGENTS.md\nquote: "b"\n${good}`)).toMatchObject({ dropped: 1 })
+    expect(parseInitReply(`result: draft\nsentence: Stray.\n${good}`)).toEqual({
+      result: 'draft',
+      items: [{ lead: 'A.', sentence: 'Never a.', source: '/r/AGENTS.md', quote: 'q' }],
+      dropped: 0,
+    })
+    expect(parseInitReply(`result: none\nresult: draft\n${good}`)).toMatchObject({ result: 'draft' })
+    expect(parseInitReply('result: draft\nresult: none\nreason: Nothing.')).toEqual({ result: 'none', reason: 'Nothing.' })
+  })
+
+  test('the lead that is kept is the lead that a reload keeps', () => {
+    const long = 'a'.repeat(INIT_LIMITS.lead)
+    const parsed = parseInitReply(`result: draft\nlead: ${long}\nsentence: Never a.\nsource: /r/AGENTS.md\nquote: "q"`)
+    const lead = (parsed as { items: { lead: string }[] }).items[0]?.lead ?? ''
+    expect(Array.from(lead).length).toBeLessThanOrEqual(INIT_LIMITS.lead)
+    expect(clean(lead, INIT_LIMITS.lead)).toBe(lead)
+    const stored = { ...DRAFT, items: [{ ...ITEM, lead }] }
+    expect(normalizeRecord({ ...emptyRecord(), init: stored }).init?.items[0]?.lead).toBe(lead)
   })
 
   test('an item stays only when its quote stands word for word in the source it names', () => {
@@ -2522,6 +2557,14 @@ describe('/course-keeper init', () => {
     expect(checked.kept.map(item => [item.lead, item.kind])).toEqual([['A.', 'project'], ['D.', 'memory']])
   })
 
+  test('a quote of fewer than 4 words is no quote, and a source path keeps its double spaces', () => {
+    const sources = [{ path: '/r/my  app/AGENTS.md', kind: 'project' as const, text: 'Never push to main, ever.' }]
+    const parsed = parseInitReply('result: draft\nlead: A.\nsentence: Never a.\nsource: /r/my  app/AGENTS.md\nquote: "Never push to main"')
+    const items = (parsed as { items: { lead: string; sentence: string; source: string; quote: string }[] }).items
+    expect(checkInitItems(items, sources).kept).toHaveLength(1)
+    expect(checkInitItems([{ ...items[0]!, quote: 'Never push to' }], sources)).toEqual({ kept: [], dropped: 1 })
+  })
+
   test('the draft shows each item with its source and quote, marks the private ones, and the commands', () => {
     const text = initDraftText(DRAFT, ['Dropped 1 item: its quote is not word for word in the source it names.'])
     expect(text).toBe([
@@ -2535,13 +2578,19 @@ describe('/course-keeper init', () => {
       '   Quote: "ask before merge"',
       '',
       'Item 2 comes from a private place (your memory notes or your user CLAUDE.md). AGENTS.md is usually committed: drop an item that you do not want to publish.',
+      'Course Keeper also sent private sources (memory notes or your user CLAUDE.md). An item marked as a project rule can still hold wording from them, so read each item before /course-keeper init yes.',
       'Dropped 1 item: its quote is not word for word in the source it names.',
       '',
-      '/course-keeper init yes appends these invariants to AGENTS.md at the root, in a new section. Nothing is committed.',
+      '/course-keeper init yes appends these invariants to /r/AGENTS.md, in a new section. Nothing is committed.',
       'To remove items: /course-keeper init drop <n> [<n>…]',
       'To drop the draft: /course-keeper init cancel',
     ].join('\n'))
-    expect(initDraftText({ ...DRAFT, items: [ITEM], creates: true })).toContain('/course-keeper init yes creates AGENTS.md at the root')
+    expect(initDraftText({ ...DRAFT, items: [ITEM], creates: true })).toContain('/course-keeper init yes creates /r/AGENTS.md with these invariants')
+    expect(initDraftText({ ...DRAFT, items: [ITEM], sentPrivate: false })).not.toContain('also sent private sources')
+    expect(initDraftText({ ...DRAFT, worktree: '/w' })).toContain(
+      'This session works in the worktree /w, but /r/AGENTS.md is in the main working tree. ' +
+        'If the main working tree must stay clean, move the change to a branch after init yes.',
+    )
   })
 
   test('drop removes the numbered items, refuses a number that is not an item, and drops all', () => {
@@ -2582,6 +2631,10 @@ describe('/course-keeper init', () => {
       /found, so no checks run\.\nRun \/course-keeper init to draft invariants from your instruction files and memory notes\.\nChecks: on/,
     )
     expect(statusText(emptyRecord(), '/r/INVARIANTS.md')).not.toContain('/course-keeper init')
+    // Without a known root, init cannot run, so the status does not point to it.
+    expect(
+      statusText(emptyRecord(), undefined, undefined, notFoundNames(fileNames({})), undefined, undefined, undefined, false),
+    ).not.toContain('/course-keeper init')
   })
 
   test('the record keeps a valid init draft and drops a broken one', () => {

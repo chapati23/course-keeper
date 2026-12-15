@@ -106,8 +106,17 @@ export type CourseKeeperInitDraft = {
   draftedAt: number
   /** The file that `init yes` would write when the draft was made. */
   file: 'AGENTS.md' | 'CLAUDE.md'
+  /** That file's full path, as the draft shows it. */
+  path: string
   /** True when that file did not exist then, so `init yes` would create it. */
   creates: boolean
+  /** True when a private source (a memory note or the user CLAUDE.md) was sent. */
+  sentPrivate: boolean
+  /**
+   * The session's own worktree when it works in another worktree than the
+   * main working tree, where the file is. Absent otherwise.
+   */
+  worktree?: string
 }
 
 /** Everything Course Keeper keeps for one session. */
@@ -150,6 +159,11 @@ export type CourseKeeperSession = {
    * Absent or null when none runs, and in a record written before it existed.
    */
   learningSince?: number | null
+  /**
+   * When the init draft step in flight started, in milliseconds since the
+   * epoch. Absent or null when none runs, and in a record written before it existed.
+   */
+  initSince?: number | null
   /**
    * The draft that waits for `/course-keeper learn yes`. Absent when there is
    * none, and in a record written before it existed.
