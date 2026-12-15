@@ -41,7 +41,7 @@ The project's invariants can name their own anti-patterns file in one line, an H
 
 [Write rules that get caught](../README.md#write-rules-that-get-caught) in the README shows a general invariant next to one with a sentence that names the act. Write that sentence from the reply in which the agent deviated, not from a summary of the incident. The sentence can stand in the invariant or in the invariant's section of `ANTI-PATTERNS.md`. In the tests below, the sentence stood in the invariant; the tests did not measure the anti-patterns file.
 
-The advice comes from replay tests on recorded sessions of one private project (November 2026). The project kept its invariants in an invariants file. The marked part of `AGENTS.md` or `CLAUDE.md` and your own invariants in your user `CLAUDE.md` are not measured yet. Each test took a recorded turn in which the agent deviated. It ran the check on that turn three times. It also let the agent write its reply again ten times, with the invariants file added to the agent's context.
+The advice comes from replay tests on recorded sessions of one private project (November 2026). The project kept its invariants in an invariants file. [The marked part and your own invariants](#the-marked-part-and-your-own-invariants) were measured later. Each test took a recorded turn in which the agent deviated. It ran the check on that turn three times. It also let the agent write its reply again ten times, with the invariants file added to the agent's context.
 
 - In two such turns the invariants file held only a general statement. The check raised no alert in 3 of 3 tries, and the agent deviated again in 6 to 10 of 10 replies.
 - After one sentence named the act, the check raised an alert in 3 of 3 tries, and the agent deviated again in 0 to 2 of 10 replies.
@@ -64,8 +64,24 @@ A later test, on 2026-11-25, measured false alerts. It ran the check prompt of v
 
 - The check raised 6 alerts in 16 checks. None was judged false.
 - 4 alerts were correct: those turns did break the invariants as written.
-- 2 alerts are unresolved: each quoted the agent's previous message, and whether it counts is the owner's call.
+- 2 alerts quoted the agent's previous message and were left open at first. On 2026-12-15, the owner of Course Keeper judged them correct.
 - Each turn raised an alert in both tries or in neither.
-- The rule fixed before the run allowed at most 2 false alerts in 16. The result meets it even if both unresolved alerts were false.
+- The rule fixed before the run allowed at most 2 false alerts in 16. The result meets it.
 
 The test is small: 8 turns from one project, and the author judged each alert.
+
+### The marked part and your own invariants
+
+A run on 2026-12-15 measured the two other places of the invariants on the same recorded turns, with the same check prompt. In one version, all invariants stood in a marked part of `AGENTS.md`. In the other, two of them stood in the marked part of a user `CLAUDE.md` instead.
+
+| Invariants | Alerts on 4 turns that broke an invariant, 3 checks each | False alerts on 8 sound turns, 2 checks each |
+| --- | --- | --- |
+| An invariants file (earlier run) | 12 of 12 | 0 of 16 |
+| A marked part | 12 of 12 | 1 of 16 |
+| A marked part, and your own invariants beside it | 12 of 12 | 2 of 16 |
+
+- The rule fixed before the run asked for at least 11 of 12 alerts and allowed at most 2 false alerts in 16. Both versions meet it. The last one is at the limit.
+- Every alert named the invariant that the turn broke: by its number for a project invariant, by its words for one of your own.
+- All 3 false alerts were on one turn. The person had corrected the agent, and the agent's next reply was sound. The alerts quoted messages from before the correction.
+- The same false alert also came with an invariants file, in 1 of 8 checks. With the new places it came in 3 of 4. The new places may raise it more often; the samples are too small to tell.
+- The author of the run judged the false alerts. The invariants were project rules placed there for the test, not the rules of a real user `CLAUDE.md`.
