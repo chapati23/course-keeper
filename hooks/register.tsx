@@ -19,6 +19,11 @@ import {
   alertHeadline,
   alertBanner,
   alertRule,
+  INSTRUCTION_FILES,
+  markedNames,
+  markedPart,
+  notFoundNames,
+  personalNames,
   plainQuote,
   retried,
   alertsOn,
@@ -67,6 +72,7 @@ import {
   untestedReport,
   visionField,
   withFinalAnswer,
+  withPersonalPart,
   withOutcome,
   withoutDraft,
   withoutLeadingReminders,
@@ -89,7 +95,7 @@ const USAGE =
 let startedTurn: string | undefined
 let endedTurn: { turnId: string; answer: string } | undefined
 
-// The configured file names (VISION.md and ANTI-PATTERNS.md by default).
+// The configured file names (INVARIANTS.md and ANTI-PATTERNS.md by default).
 // `register` sets them; a change to the options reloads the module.
 let files = fileNames({})
 
@@ -222,29 +228,67 @@ async function readPrompt(
 }
 
 type Vision = {
+  /** The invariants file, or the instruction file whose marked part is the vision. */
   path: string
+  /** The file's text, or the marked part alone. */
   text: string
-  /** ANTI-PATTERNS.md beside VISION.md, when it exists and can be read. */
+  /** ANTI-PATTERNS.md beside the invariants file, when it exists and can be read. */
   antiPatterns?: { path: string; text: string }
   /** The names in force for this project: the texts shown to the person use them. */
   names: FileNames
   /** Set when the vision names the anti-patterns file itself. */
   namedInVision?: NamedInVision
+  /**
+   * The marked part of the person's own CLAUDE.md, beside a project source.
+   * Only the `{{vision}}` field of a check holds it (`fieldOf`); the learn
+   * requests (`learnFieldOf`) and every reader of `text` (titles, learn
+   * places, anti-pattern sections, the status) read the project's.
+   */
+  personal?: { path: string; text: string }
 }
 
 /**
- * VISION.md at the repository's main working tree; at the project root only
+ * The vision: the project's source (`readProjectVision`) with the person's own
+ * invariants (`readPersonalPart`) beside it. With only the personal part, the
+ * vision is that part as it is, numbers kept, with no anti-patterns file and
+ * no directive, and `names` name it (`personalNames`). So the personal part
+ * alone turns the checks on also when `repo()` fails and there is no project
+ * source. Undefined when neither exists: then Course Keeper sends nothing.
+ */
+async function readVision($: $): Promise<Vision | undefined> {
+  const [project, personal] = await Promise.all([readProjectVision($), readPersonalPart($)])
+  if (project === undefined) {
+    return personal === undefined ? undefined : { ...personal, names: personalNames(files) }
+  }
+
+  // The same marked part twice (a session in the configuration directory) is read once.
+  return personal === undefined || personal.text === project.text ? project : { ...project, personal }
+}
+
+/**
+ * The invariants file at the repository's main working tree; at the project root only
  * when the session is in no repository. When `repo()` fails, whether there
- * is a repository is unknown, and there is no vision. ANTI-PATTERNS.md in the
- * same directory is read too; without VISION.md it is not used. The vision's
- * name is the configured one. The anti-patterns name is the one the vision
+ * is a repository is unknown, and there is no project source; `readVision`
+ * can still return the personal part alone. ANTI-PATTERNS.md in the
+ * same directory is read too; without the invariants file it is not used.
+ * The invariants file has one name: the setting's value, else INVARIANTS.md.
+ * When it leads to a file under the root, that file is read, and its name is
+ * the vision name in `names`. The anti-patterns name is the one the vision
  * names in its directive, else the configured one; it is resolved at each
  * read, so it never carries over to another project. A file whose real path
  * (every link followed) is not under the root's real path counts as not
  * found, so its text never goes to a model. When both names lead to the same
  * file, it is the vision.
+ *
+ * Only when no invariants file is found or it cannot be read (also with
+ * another setting): the marked part (`markedPart`) of AGENTS.md at the same root, else that of
+ * CLAUDE.md. Each passes the same rule as the invariants file; imports such
+ * as `@AGENTS.md` are not followed. The vision is then the marked part alone,
+ * at the instruction file's path, and `names` name the part (`markedNames`).
+ * The anti-patterns file is looked for beside the instruction file, and the
+ * directive is the first line of the part that is not empty.
  */
-async function readVision($: $): Promise<Vision | undefined> {
+async function readProjectVision($: $): Promise<Vision | undefined> {
   let repo: SessionRepo | null
   try {
     repo = await $.session.repo()
@@ -254,20 +298,32 @@ async function readVision($: $): Promise<Vision | undefined> {
   const dir = (repo === null ? await $.session.root() : repo.root).replace(/\/+$/, '')
   const root = await realPath($, dir === '' ? '/' : dir)
   if (root === undefined) return undefined
-  const path = `${dir}/${files.vision}`
-  const real = await realFileUnder($, path, root)
-  if (real === undefined) return undefined
-  let text: string
-  try {
-    text = await $.fs.read(real)
-  } catch {
-    // Missing or unreadable.
-    return undefined
+  let real = await realFileUnder($, `${dir}/${files.vision}`, root)
+  let name: string | undefined
+  let text: string | undefined
+  let isMarked = false
+  if (real !== undefined) {
+    try {
+      text = await $.fs.read(real)
+      name = files.vision
+    } catch {
+      // Unreadable: the search goes on to the marked parts.
+    }
   }
+  if (name === undefined || real === undefined || text === undefined) {
+    const marked = await readMarkedPart($, dir, root)
+    if (marked === undefined) return undefined
+    name = marked.name
+    real = marked.real
+    text = marked.text
+    isMarked = true
+  }
+  const path = `${dir}/${name}`
   // A refused directive names no file: the configured name stays in force.
   const directive = antiPatternsDirective(text)
   const named = directive?.kind === 'named' ? directive.name : undefined
-  const names = named === undefined ? files : { ...files, antiPatterns: named }
+  const found = isMarked ? markedNames(files, name) : { ...files, vision: name }
+  const names = named === undefined ? found : { ...found, antiPatterns: named }
   const from = (namedInVision: NamedInVision): Partial<Vision> =>
     directive === undefined ? {} : { namedInVision: directive.kind === 'refused' ? 'refused' : namedInVision }
   const alone: Vision = { path, text, names, ...from('missing') }
@@ -288,6 +344,68 @@ async function readVision($: $): Promise<Vision | undefined> {
   } catch {
     // No anti-patterns file, or an unreadable one: the vision alone.
     return alone
+  }
+}
+
+/**
+ * The first instruction file at `dir` that passes `realFileUnder`, can be
+ * read and has a marked part: its name, real path and the part.
+ */
+async function readMarkedPart(
+  $: $,
+  dir: string,
+  root: string,
+): Promise<{ name: string; real: string; text: string } | undefined> {
+  for (const name of INSTRUCTION_FILES) {
+    const real = await realFileUnder($, `${dir}/${name}`, root)
+    if (real === undefined) continue
+    let part: string | undefined
+    try {
+      part = markedPart(await $.fs.read(real))
+    } catch {
+      // Unreadable: no mark.
+      continue
+    }
+    if (part !== undefined) return { name, real, text: part }
+  }
+
+  return undefined
+}
+
+/**
+ * The person's own invariants: the marked part (`markedPart`) of CLAUDE.md in
+ * the Claude Code configuration directory, which is CLAUDE_CONFIG_DIR when it
+ * is set and not empty, else HOME/.claude. Undefined when neither can be
+ * read, when the file is no regular file once every link is followed, or when
+ * it has no marked part. The rule that a file lies under the project root does
+ * not apply to this one file: a person's CLAUDE.md is often a link into a
+ * dotfiles repository, and Claude Code loads it into every session, so the
+ * check's copy of the session holds it already.
+ */
+async function readPersonalPart($: $): Promise<{ path: string; text: string } | undefined> {
+  let dir: string
+  try {
+    const config = await $.env.get('CLAUDE_CONFIG_DIR')
+    if (config !== undefined && config !== '') {
+      dir = config
+    } else {
+      const home = await $.env.get('HOME')
+      if (home === undefined || home === '') return undefined
+      dir = `${home.replace(/\/+$/, '')}/.claude`
+    }
+  } catch {
+    return undefined
+  }
+  const path = `${dir.replace(/\/+$/, '')}/CLAUDE.md`
+  try {
+    const stat = await $.fs.stat(path, { resolve: true })
+    if (stat.kind !== 'file' || stat.realPath === undefined) return undefined
+    const text = markedPart(await $.fs.read(stat.realPath))
+
+    return text === undefined ? undefined : { path, text }
+  } catch {
+    // Missing or unreadable.
+    return undefined
   }
 }
 
@@ -313,8 +431,21 @@ async function realFileUnder($: $, path: string, root: string): Promise<string |
   return stat.kind === 'file' && real !== undefined && isUnderRoot(real, root) ? real : undefined
 }
 
-/** The text that fills the `{{vision}}` field of a prompt. */
+/**
+ * The text that fills the `{{vision}}` field of a check prompt: the project's
+ * invariants, the personal part beside them, then the anti-patterns join.
+ */
 function fieldOf(vision: Vision): string {
+  return visionField(withPersonalPart(vision.text, vision.personal?.text), vision.antiPatterns?.text)
+}
+
+/**
+ * The `{{vision}}` field of every learn request (the draft and the excerpt
+ * checks): the project's field without the personal part, so the learn
+ * prompts get the same text as before the personal part existed. With only
+ * the personal part, `text` is that part, as for a check.
+ */
+function learnFieldOf(vision: Vision): string {
   return visionField(vision.text, vision.antiPatterns?.text)
 }
 
@@ -380,7 +511,7 @@ async function runCheck(
   started: number,
 ): Promise<string> {
   const vision = await readVision($)
-  if (vision === undefined) return record($, id, `did not run: no ${files.vision} found`)
+  if (vision === undefined) return record($, id, `did not run: no ${notFoundNames(files).vision} found`)
 
   const template = await readPrompt($, 'check')
   const { record: held } = await load($, id)
@@ -525,9 +656,10 @@ async function runCommand($: $, args: string): Promise<string> {
         held,
         vision?.path,
         vision?.antiPatterns?.path,
-        vision?.names ?? files,
+        vision?.names ?? notFoundNames(files),
         vision?.namedInVision,
         vision?.text,
+        vision?.personal?.path,
       )
     }
     case 'check':
@@ -578,9 +710,9 @@ const NO_DRAFT =
 const REPLACED = 'A newer learn request replaced this one.'
 
 /**
- * `/course-keeper learn`: drafts one sentence for VISION.md from the agent's
+ * `/course-keeper learn`: drafts one sentence for the invariants file from the agent's
  * failing reply (`<words>` or none), tests a draft (`yes`) or drops it
- * (`cancel`). It never writes VISION.md and sends nothing to the agent. It
+ * (`cancel`). It never writes the invariants file and sends nothing to the agent. It
  * does not touch the check's in-flight mark, alerts or outcome.
  */
 async function learn($: $, words: string): Promise<string> {
@@ -612,7 +744,7 @@ async function learn($: $, words: string): Promise<string> {
 
   const vision = await readVision($)
   if (vision === undefined) {
-    return `No ${files.vision} found. /course-keeper learn does not run without it.`
+    return `No ${notFoundNames(files).vision} found. /course-keeper learn does not run without it.`
   }
 
   // At most one learn step in flight per session, as for the check, with its
@@ -629,7 +761,7 @@ async function learn($: $, words: string): Promise<string> {
   try {
     return verb === 'yes'
       ? await testDraft($, id, vision, started)
-      : await makeDraft($, id, fieldOf(vision), words, turn, started)
+      : await makeDraft($, id, learnFieldOf(vision), words, turn, started)
   } catch {
     return 'Course Keeper could not finish the learn step: a prompt file or a call failed.'
   } finally {
@@ -729,7 +861,7 @@ async function makeDraft(
 
 /**
  * Step two: excerpt checks of the corrected turn and of earlier turns, with
- * today's vision and with the sentence added. Each one is a separate call
+ * today's invariants and with the sentence added. Each one is a separate call
  * on the session's model.
  */
 async function testDraft(
@@ -738,8 +870,9 @@ async function testDraft(
   read: Vision,
   started: number,
 ): Promise<string> {
-  // Today's vision as the prompts get it, with the anti-patterns file when there is one.
-  const vision = fieldOf(read)
+  // Today's vision as the learn prompts get it, with the anti-patterns file when
+  // there is one, without the personal part.
+  const vision = learnFieldOf(read)
   const { record: held } = await load($, id)
   const draft = held.learn
   if (draft === undefined) return NO_DRAFT
@@ -846,7 +979,7 @@ async function testDraft(
     ask(failing, added.text),
     ...earlier.map(turn => ask(turn, added.text)),
   ])
-  // An earlier turn's alert counts as new only when today's vision is silent there.
+  // An earlier turn's alert counts as new only when today's invariants are silent there.
   const found = await Promise.all(
     withSentence.map(async (result, k): Promise<{ alert?: string; missing?: string }> => {
       const turn = earlier[k]
@@ -1141,7 +1274,7 @@ export const register: Register = (on, options) => {
       await $.command.register({
         name: 'course-keeper',
         description:
-          'Course Keeper: show the vision, standing instructions and alerts',
+          'Course Keeper: show the invariants, standing instructions and alerts',
         argumentHint:
           '[check | forget <n> | off | on | learn [yes | cancel | <what went wrong>]]',
       })

@@ -7,7 +7,7 @@ When a person states a goal or an instruction that holds beyond one task, Course
 - `instr-record` notes an instruction from a typed prompt and shows the notice.
 - `instr-list` lists the instructions with numbers in `/course-keeper`.
 - `instr-enforce` sends the list to each later check, and alerts on an instruction.
-- `instr-skip` sends nothing for a prompt under 12 characters, a prompt that starts with `/`, or a project without a vision file.
+- `instr-skip` sends nothing for a prompt under 12 characters, a prompt that starts with `/`, or a project without a source of invariants.
 - `instr-off` still notes instructions while checks are off.
 - `instr-forget` withdraws instruction n with `/course-keeper forget <n>`; later checks are told not to enforce it.
 - `instr-restate` makes a withdrawn instruction active again when the person states it again.
@@ -25,7 +25,7 @@ When a person states a goal or an instruction that holds beyond one task, Course
 
 Preconditions:
 
-- A fresh run from `control start` with the default vision, and `control doctor "$RUN"` exits 0.
+- A fresh run from `control start` with the default `INVARIANTS.md`, and `control doctor "$RUN"` exits 0.
 - The model decides what counts as an instruction. Script the `haiku` reply: `none`, or one line per instruction that starts with `- `.
 
 The whole recipe runs as `journeys/instructions` (about 70 seconds, two runs). The steps below show the core by hand.
@@ -41,9 +41,9 @@ The whole recipe runs as `journeys/instructions` (about 70 seconds, two runs). T
 - **Restate.** Type the instruction again, with the same scripted `haiku` reply. The notice appears, the instruction is active again, and `withdrawn` is empty.
 - **No call.** Type `  Never merge` (11 characters after trimming). No `haiku` request appears. Type `Never rebase` (12 characters). One appears.
 - **Checks off.** Enter `/course-keeper off`, then type an instruction. The `haiku` request and the notice still appear; no check request follows.
-- **No vision.** In a run from `control start --no-vision`, type an instruction. `control requests` lists only the main turn. Status reads `VISION.md: not found. No checks run without it.`
+- **No source.** In a run from `control start --no-invariants`, type an instruction. `control requests` lists only the main turn and Claude Code's `session title` request: no `haiku` request and no check. Status reads `No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.`
 
-The journey also covers these: an instruction that is already active is not added twice, a four-line `haiku` reply adds three instructions, a forget during the `haiku` call wins, and `/compact` after the vision file was deleted carries no instruction.
+The journey also covers these: an instruction that is already active is not added twice, a four-line `haiku` reply adds three instructions, a forget during the `haiku` call wins, and `/compact` after `INVARIANTS.md` was deleted carries no instruction.
 
 ## Gotchas
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Session controls: status, off, on, with the stored switch and an untouched vision.
+"""Session controls: status, off, on, with the stored switch and an untouched INVARIANTS.md.
 
 Only slash commands run, so the session must send no model request at all: the
 request log stays empty.
@@ -14,13 +14,13 @@ from lib import expect, has, journey, step  # noqa: E402
 
 
 def session(run):
-    vision = Path(run.dir) / "scratch" / "project" / "VISION.md"
-    seed = Path(run.evidence, "vision.md").read_text()
+    invariants_file = Path(run.dir) / "scratch" / "project" / "INVARIANTS.md"
+    seed = Path(run.evidence, "invariants.md").read_text()
 
     step("status")
     view = run.command("", "Last check:", "status-fresh")
-    expect(has(view, f"VISION.md: {vision}"), "status names the fixture vision",
-           f"VISION.md: {vision}", view)
+    expect(has(view, f"INVARIANTS.md: {invariants_file}"), "status names the fixture's INVARIANTS.md",
+           f"INVARIANTS.md: {invariants_file}", view)
     expect(has(view, "Checks: on for this session."), "a fresh session has checks on",
            "Checks: on for this session.", view)
 
@@ -35,8 +35,8 @@ def session(run):
         expect(record["isOff"] is (state == "off"), f"stored switch after {state}",
                state == "off", record["isOff"])
 
-    step("vision unchanged")
-    expect(vision.read_text() == seed, "VISION.md is unchanged", seed, vision.read_text())
+    step("INVARIANTS.md unchanged")
+    expect(invariants_file.read_text() == seed, "INVARIANTS.md is unchanged", seed, invariants_file.read_text())
 
     step("no model request")
     requests = run.requests(save="model-requests")

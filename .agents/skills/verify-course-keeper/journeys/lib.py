@@ -49,8 +49,15 @@ def carries(request, name):
     return MARKERS[name] in request.get("last_user", "")
 
 
+def is_title(request):
+    """Claude Code's request to name the session, which the endpoint answers itself."""
+    return request.get("matched") == "session title"
+
+
 def is_messages(request):
-    return request["method"] == "POST" and request["path"].split("?")[0] == "/v1/messages"
+    """A /v1/messages request, other than Claude Code's session-title request."""
+    return (request["method"] == "POST" and request["path"].split("?")[0] == "/v1/messages"
+            and not is_title(request))
 
 
 def is_main(request):
@@ -410,7 +417,7 @@ def turn(run, prompt, answer, label, check=True, extract=False, outcome=None, ti
     extract, for the extract request that carries this prompt; and always for the store's
     lastCheck at or after the turn's start with checkingSince null (with outcome, also for
     exactly that outcome). Pass check=False when no check request is expected (checks off,
-    no vision) and extract=True only when the prompt must start an extract call.
+    no source of invariants) and extract=True only when the prompt must start an extract call.
     """
     mark = run.last_seq()
     started = time.time() * 1000

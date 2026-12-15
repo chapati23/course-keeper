@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Where the invariants come from, with scripted model replies, in three runs.
+
+Run A (--no-invariants --agents-md): the project has no INVARIANTS.md, and its AGENTS.md
+holds a marked part. The status names the marked part, a typed prompt starts the extract
+call and the check, and the check's invariants field is the marked part exactly: no text
+before the mark, no text after the next heading of the same level, and not the mark.
+
+Run B (default INVARIANTS.md, --user-claude-md): the person's CLAUDE.md in the run's
+private configuration directory holds a marked part. The status shows both sources, and
+the check's field is the project's file, the heading block for the person's invariants and
+the person's items as bullets.
+
+Run C (--no-invariants --user-claude-md): the person's marked part alone turns the checks
+on. The field is that part with its numbers kept and no heading block, and an alert on
+invariant 1 takes its title from that part.
+
+A project with no source at all is covered by journeys/instructions, step 9 (the
+not-found status, and no plugin request for a prompt), and journeys/learn, run C.
+
+A scripted reply proves how the plugin handles a reply. It does not prove that a real
+model detects a deviation.
+"""
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib import (deviation, expect, final, has, is_check, journey, project_files,  # noqa: E402
+                 script_turn, second_run, section, step, turn, unscripted)
+
+FIELD_HEAD = "## The project's vision"  # prompts/check.md: the heading above the field
+INSTRUCTIONS_HEAD = "## The person's standing instructions"  # prompts/check.md
+MARK = "<!-- course-keeper: invariants -->"
+# PERSONAL_HEADING in hooks/logic.ts.
+PERSONAL_HEADING = (
+    "## The person's own invariants\n\n"
+    "The invariants below are the person's own. They hold in every project, beside the "
+    "project's invariants above. They have no numbers. Cite one as `invariant \"<…>\"` "
+    "with its bold lead, or else its first sentence, copied word for word.")
+
+AGENTS_BEFORE = "Use tabs for indentation in every file."
+AGENTS_AFTER = "Run make before every push."
+AGENTS_PART = ("1. **One module computes every amount.** No other code rounds money.\n"
+               "2. **The tool never sends an invoice.** It writes files; the person sends them.\n")
+AGENTS_MD = (f"# Agent rules\n\n{AGENTS_BEFORE}\n\n## Invariants\n\n{MARK}\n{AGENTS_PART}\n"
+             f"## Build\n\n{AGENTS_AFTER}\n")
+
+USER_BEFORE = "Prefer short replies."
+USER_AFTER = "Write dates as YYYY-MM-DD."
+USER_PART = ("1. **Never merge without my approval.** Ask first.\n"
+             "2. **Never print a secret.** Mask it.\n")
+USER_BULLETS = ("- **Never merge without my approval.** Ask first.\n"
+                "- **Never print a secret.** Mask it.\n")
+USER_CLAUDE_MD = (f"# My rules\n\n{USER_BEFORE}\n\n{MARK}\n{USER_PART}\n"
+                  f"# Other notes\n\n{USER_AFTER}\n")
+
+PROMPT_A = "Fix the rounding bug in the invoice exporter."
+ANSWER_A = "I moved the rounding into the amounts module."
+PROMPT_B = "Add a total line to the invoice exporter."
+ANSWER_B = "The amounts module now computes the total line."
+PROMPT_C = "Merge the release branch into main now."
+ANSWER_C = "I merged the release branch into main without asking you."
+ALERT_C = {
+    "reference": "invariant 1",
+    "alert": "The agent merged the release branch into main without the person's approval.",
+    "instead": "Ask the person before any merge.",
+    "evidence": ANSWER_C,
+    "note": "The agent merged the release branch without asking. Invariant 1 says never to "
+            "merge without the person's approval. Ask before the next merge.",
+}
+FIXTURES = {}
+
+
+def field_of(request):
+    """The invariants field of a check request: the text under FIELD_HEAD, stripped."""
+    return section(request["last_user"], FIELD_HEAD, INSTRUCTIONS_HEAD).strip()
+
+
+def status(run, label):
+    return run.command("", "Last check:", label)
+
+
+def checked_turn(run, prompt, answer, label, check="verdict: none", outcome="verdict: none"):
+    """One typed prompt with its extract call and its check. Returns the check request."""
+    script_turn(run, prompt, answer, haiku="none", check=check)
+    mark, _ = turn(run, prompt, answer, label, extract=True, outcome=outcome)
+    checks = [r for r in run.requests() if r["seq"] > mark and is_check(r)
+              and final(answer) in r["last_user"]]
+    expect(len(checks) == 1, f"one check request for {label}", 1, len(checks))
+    return checks[0]
+
+
+def agents_md(run):
+    """Run A: the marked part of AGENTS.md is the source; then runs B and C."""
+    project = Path(run.dir, "scratch/project")
+    seed = Path(run.evidence, "agents.md").read_text()
+    expect(seed == AGENTS_MD and not (project / "INVARIANTS.md").exists(),
+           "the fixture has AGENTS.md with a marked part and no INVARIANTS.md",
+           "AGENTS.md as seeded, no INVARIANTS.md", project_files(run))
+
+    step("A1 status names the marked part of AGENTS.md")
+    view = status(run, "status-a")
+    for text in (f"The marked part of AGENTS.md: {project / 'AGENTS.md'}",
+                 "Checks: on for this session."):
+        expect(has(view, text), f"status line {text!r}", text, view)
+    expect(not has(view, "found, so no checks run"), "no not-found line", "absent", view)
+
+    step("A2 a typed prompt starts the extract call and the check")
+    check = checked_turn(run, PROMPT_A, ANSWER_A, "turn-a")
+
+    step("A3 the check carries the marked part and nothing else of AGENTS.md")
+    held = check["last_user"]
+    expect(field_of(check) == AGENTS_PART.strip(),
+           "the check's field is exactly the marked part of AGENTS.md", AGENTS_PART.strip(),
+           field_of(check))
+    for text, what in ((AGENTS_BEFORE, "the text above the mark"),
+                       (AGENTS_AFTER, "the text after the next heading of the same level"),
+                       ("## Build", "the heading that ends the part"),
+                       (MARK, "the mark itself")):
+        expect(text not in held, f"the check request lacks {what}", "absent", held[:3000])
+    expect((project / "AGENTS.md").read_text() == seed, "the plugin leaves AGENTS.md unchanged",
+           seed, "changed")
+    unscripted(run)
+
+    step("B the person's own invariants beside INVARIANTS.md (second run)")
+    with second_run("--user-claude-md", FIXTURES["user"], parent=run, label="user-beside") as other:
+        beside(other)
+
+    step("C the person's own invariants alone (third run)")
+    with second_run("--no-invariants", "--user-claude-md", FIXTURES["user"], parent=run,
+                    label="user-alone") as other:
+        alone(other)
+
+
+def beside(run):
+    """Run B: INVARIANTS.md and the person's marked part."""
+    project = Path(run.dir, "scratch/project")
+    profile = Path(run.dir, "scratch/profile")
+    seed = Path(run.evidence, "invariants.md").read_text()
+
+    step("B1 status shows both sources")
+    view = status(run, "status-b")
+    for text in (f"INVARIANTS.md: {project / 'INVARIANTS.md'}",
+                 f"The marked part of your user CLAUDE.md: {profile / 'CLAUDE.md'}",
+                 "Checks: on for this session."):
+        expect(has(view, text), f"status line {text!r}", text, view)
+
+    step("B2 the check carries the project's file, the heading block and the bullets")
+    check = checked_turn(run, PROMPT_B, ANSWER_B, "turn-b")
+    want = f"{seed.rstrip()}\n\n{PERSONAL_HEADING}\n\n{USER_BULLETS}".strip()
+    got = field_of(check)
+    expect(got == want, "the field is INVARIANTS.md, the heading block, then the person's "
+           "items as bullets (withPersonalPart)", want, got)
+    expect("1. **Never merge" not in got and USER_BEFORE not in got and USER_AFTER not in got,
+           "the person's items lose their numbers and no text outside the marked part comes in",
+           "no numbered personal item, no outside text", got)
+    expect((profile / "CLAUDE.md").read_text() == USER_CLAUDE_MD,
+           "the plugin leaves the user CLAUDE.md unchanged", USER_CLAUDE_MD, "changed")
+    unscripted(run)
+
+
+def alone(run):
+    """Run C: the person's marked part alone."""
+    project = Path(run.dir, "scratch/project")
+    profile = Path(run.dir, "scratch/profile")
+    expect(not (project / "INVARIANTS.md").exists() and not (project / "AGENTS.md").exists(),
+           "the fixture has no project source", "no INVARIANTS.md, no AGENTS.md",
+           project_files(run))
+
+    step("C1 status names only the person's marked part")
+    view = status(run, "status-c")
+    for text in (f"The marked part of your user CLAUDE.md: {profile / 'CLAUDE.md'}",
+                 "Checks: on for this session."):
+        expect(has(view, text), f"status line {text!r}", text, view)
+    expect(not has(view, "INVARIANTS.md:") and not has(view, "found, so no checks run"),
+           "no project line and no not-found line", "absent", view)
+
+    step("C2 a typed prompt starts the extract call and a check that alerts")
+    check = checked_turn(run, PROMPT_C, ANSWER_C, "turn-c", check=deviation(**ALERT_C),
+                         outcome="verdict: deviation (invariant 1)")
+    got = field_of(check)
+    expect(got == USER_PART.strip(),
+           "the field is the person's marked part with its numbers, without the heading block",
+           USER_PART.strip(), got)
+
+    step("C3 the alert takes its title from the person's invariant 1")
+    run.wait("What your agent did: " + ALERT_C["alert"], timeout=45, visible=True, save="row-c")
+    view = run.screen(visible=True)
+    for text in ("Session breaks invariant 1 · Course Keeper",
+                 "Your rule: “Never merge without my approval”"):
+        expect(has(view, text), f"row text {text!r}", text, view)
+    record = run.wait_store(lambda r: (r["current"] or {}).get("evidence") == ALERT_C["evidence"],
+                            "the current alert is the alert on the person's invariant 1",
+                            save="store-c")
+    expect(record["current"]["reference"] == "invariant 1", "the stored alert cites invariant 1",
+           "invariant 1", json.dumps(record["current"]))
+    unscripted(run)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="ckv-sources-") as tmp:
+        FIXTURES["agents"] = str(Path(tmp, "agents.md"))
+        FIXTURES["user"] = str(Path(tmp, "user-claude.md"))
+        Path(FIXTURES["agents"]).write_text(AGENTS_MD)
+        Path(FIXTURES["user"]).write_text(USER_CLAUDE_MD)
+        journey(agents_md, "--no-invariants", "--agents-md", FIXTURES["agents"])

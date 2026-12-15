@@ -6,7 +6,7 @@ text, recording while checks are off, forget, stating a withdrawn instruction ag
 while the extract call of a restatement is in flight (the instruction withdrawn twice is
 listed once; an instruction of more than 80 characters is kept whole), stating an active
 one again, a four-line reply to a prompt of more than 60 characters, /compact bare, with
-focus text and without a vision file, and a project without a vision.
+focus text and without an invariants file, and a project without a source of invariants.
 
 A scripted haiku reply proves how the plugin handles that reply. It does not
 prove that a real model finds a standing instruction in a prompt, and a
@@ -28,7 +28,8 @@ from lib import (CONTROL, MARKERS, JourneyFailure, ask, carries, deviation,  # n
 INSTRUCTIONS_HEADING = "## The person's standing instructions"
 ALERTS_HEADING = "## Alerts the person has already received in this session"
 WITHDRAWN_HEADING = "Withdrawn by the person; do not enforce these:"  # logic.ts
-NO_VISION_STATUS = "VISION.md: not found. No checks run without it."  # statusText
+NOT_FOUND_STATUS = ("No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md"
+                    " or your user CLAUDE.md found, so no checks run.")  # statusText
 USAGE = ("Usage: /course-keeper, /course-keeper check, /course-keeper forget <n>, "
          "/course-keeper off, /course-keeper on, "
          "/course-keeper learn [yes | cancel | <what the agent did wrong>]")  # register.tsx
@@ -233,8 +234,8 @@ def no_extract_turn(run, prompt, answer, label, what, person=None):
 # ---------------------------------------------------------------- the journey
 
 def instructions(run):
-    vision_file = Path(run.dir, "scratch/project/VISION.md")
-    vision = Path(run.evidence, "vision.md").read_text()
+    invariants_file = Path(run.dir, "scratch/project/INVARIANTS.md")
+    seed = Path(run.evidence, "invariants.md").read_text()
 
     step("0 a typed prompt whose trimmed text starts with '/' starts no extract call")
     before = run.store()
@@ -524,7 +525,7 @@ def instructions(run):
     view = run.command("", "Last check:", "status-10")
     listed(view, *active)
     run.store(save="store-10")
-    expect(vision_file.read_text() == vision, "the plugin leaves VISION.md unchanged", vision,
+    expect(invariants_file.read_text() == seed, "the plugin leaves INVARIANTS.md unchanged", seed,
            "changed")
 
     step("10a /compact with focus text keeps the focus text and adds the standing instructions")
@@ -544,29 +545,29 @@ def instructions(run):
     view = run.command("", "Last check:", "status-10a")
     listed(view, *active)
 
-    step("10b /compact after the person deleted VISION.md")
-    vision_file.unlink()  # fixture state, as a person would delete the file
-    view = run.command("", NO_VISION_STATUS, "status-10b")
+    step("10b /compact after the person deleted INVARIANTS.md")
+    invariants_file.unlink()  # fixture state, as a person would delete the file
+    view = run.command("", NOT_FOUND_STATUS, "status-10b")
     listed(view, *active)
     # After two compactions Claude Code answers a third /compact with "Not enough messages to
     # compact." until a new turn: the person works on.
     script_turn(run, P10, A10, None, check=None)
     at = last_check_at(run)
     ask(run, P10, A10, "turn-10b")
-    wait_check(run, at, "did not run: no VISION.md found", "store-10b-turn")
+    wait_check(run, at, "did not run: no INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found", "store-10b-turn")
     run.reply(COMPACT_ASK, SUMMARY_2, times=1)
     mark = run.last_seq()
     run.send("/compact")
     run.wait("Compacted", timeout=60, after="❯ /compact", save="compact-10b")
     asks = [r for r in run.requests() if r["seq"] > mark and is_messages(r)
             and COMPACT_ASK in r["last_user"]]
-    expect(len(asks) == 1, "one summary request for the /compact without a vision file", 1,
+    expect(len(asks) == 1, "one summary request for the /compact without an invariants file", 1,
            json.dumps([r["seq"] for r in asks]))
     # The summarizer's own instructions start at COMPACT_ASK; the plugin's text would follow
     # them (step 10). The earlier part of the message holds merged slash command echoes.
     told = asks[0]["last_user"][asks[0]["last_user"].find(COMPACT_ASK):]
     carried = [t for t in (COMPACT_REQUEST, *active) if t in told]
-    expect(not carried, "without a vision file the summary request carries no standing "
+    expect(not carried, "without an invariants file the summary request carries no standing "
            "instruction", "none of the instruction texts", carried)
 
     step("evidence")
@@ -579,28 +580,28 @@ def instructions(run):
                json.dumps(late))
     unscripted(run)
 
-    step("9 no vision")
-    with second_run("--no-vision", parent=run, label="no-vision") as other:
+    step("9 no source of invariants")
+    with second_run("--no-invariants", parent=run, label="no-source") as other:
         project = Path(other.dir, "scratch/project")
         script_turn(other, P9, A9, None, check=None)
         ask(other, P9, A9, "turn-9")
-        record, seen = wait_check(other, 0, "did not run: no VISION.md found", "store-9",
+        record, seen = wait_check(other, 0, "did not run: no INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found", "store-9",
                                   watch=TOAST_PREFIX)
         requests = other.requests(save="model-requests")
         marked = [(r["seq"], r["model"]) for r in requests if is_messages(r) and (
             "haiku" in (r["model"] or "") or carries(r, "extract") or carries(r, "check"))]
-        expect(not marked, "no extract request in a project without a vision (and no check)",
+        expect(not marked, "no extract request in a project without a source of invariants (and no check)",
                "none", json.dumps(marked))
-        expect(not seen, "no added notice without a vision", "none", seen)
-        expect(record["instructions"] == [], "nothing recorded without a vision", [],
+        expect(not seen, "no added notice without a source of invariants", "none", seen)
+        expect(record["instructions"] == [], "nothing recorded without a source of invariants", [],
                record["instructions"])
         view = other.command("", "Last check:", "status-9")
-        for text in (NO_VISION_STATUS, "Standing instructions: none",
-                     "did not run: no VISION.md found."):
-            expect(has(view, text), f"no-vision status {text!r}", text, view)
+        for text in (NOT_FOUND_STATUS, "Standing instructions: none",
+                     "did not run: no INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found."):
+            expect(has(view, text), f"no-source status {text!r}", text, view)
         unscripted(other)
-        made = [name for name in ("VISION.md", "ANTI-PATTERNS.md") if (project / name).exists()]
-        expect(not made, "the plugin writes no vision file into the project", "none", made)
+        made = [name for name in ("INVARIANTS.md", "ANTI-PATTERNS.md") if (project / name).exists()]
+        expect(not made, "the plugin writes no invariants file into the project", "none", made)
 
 
 if __name__ == "__main__":

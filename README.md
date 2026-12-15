@@ -35,32 +35,37 @@ You need Claude Code 2.1.323 or later. Check with `claude --version` in a shell,
    2. Enter `chapati23/course-keeper` and click **Sync**.
    3. Click **+** next to the prompt box, then **Add plugins**. If the menu shows **Plugins** instead, choose **Plugins** › **Browse plugins**, or **Manage plugins** when **Browse plugins** is missing. Select Course Keeper and choose a scope.
 
-2. Add a `VISION.md` at the root of your repository, with one rule per number:
+2. Mark a list of rules in the `AGENTS.md` (or `CLAUDE.md`) at the root of your repository, one rule per number:
 
    ```markdown
-   # Vision
+   ## Invariants
 
-   A command-line tool that turns timesheets into invoices.
+   <!-- course-keeper: invariants -->
 
    1. **One module computes every amount.** No other code rounds money.
    2. **The tool never sends an invoice.** It writes files; the person sends them.
    ```
 
-   Each numbered rule is an invariant. An alert cites it by its number.
+   Course Keeper reads the text after the mark line, up to the next heading of the same or a higher level. Each numbered rule is an invariant. An alert cites it by its number.
+
+   Two other places work too:
+
+   - **An `INVARIANTS.md` file** at the root, for a project that wants the list in its own file. It wins over a mark. Course Keeper does not show this file to the agent.
+   - **A marked part in your user `CLAUDE.md`** (`~/.claude/CLAUDE.md`), with the same mark, for invariants that hold in every project. Such a mark turns the checks on in every project: each turn there costs one check, and each prompt you type one small `haiku` call (see [Cost and privacy](#cost-and-privacy)).
 
 3. Ask the agent anything in that repository. When it has answered, run `/course-keeper`. The line `Last check: …, verdict: none.` means that the check ran and found no deviation. From then on, you see an alert only when a turn breaks a rule.
 
-Without `VISION.md`, Course Keeper does nothing in that project.
+Without any of these three sources, Course Keeper does nothing in that project and sends nothing.
 
 ## Why try it
 
-- **Your rules, in plain Markdown.** You write them once in `VISION.md`, as a numbered list of sentences.
+- **Your rules, in plain Markdown.** You write them once, as a numbered list of sentences in `AGENTS.md`, `CLAUDE.md` or `INVARIANTS.md`.
 - **Silent when nothing is wrong.** A turn that keeps the rules shows nothing. The check runs after the turn has ended, so you can keep typing.
 - **You stay in charge.** Course Keeper never blocks, edits or stops the agent's work. It tells you, and you decide whether the agent hears about it ([the decision record](docs/adr/0001-alert-the-person-never-act-on-the-agent.md)).
 
 ## How it works
 
-1. After each turn of the agent, Course Keeper asks the session's own model one question: did this turn break a rule in `VISION.md`, or an instruction you gave in this session?
+1. After each turn of the agent, Course Keeper asks the session's own model one question: did this turn break one of your invariants, or an instruction you gave in this session?
 2. If it did, the alert appears above the prompt. In the desktop app, it is a card: click **Tell the agent**, **Details** or **False alarm** (twice, to confirm), or ✕ to dismiss it. In the terminal, it is a framed row: press `1` to tell the agent, `2` for details, `3` twice for a false alarm or `4` to dismiss.
 
 ![A Claude Code session in the terminal. The agent proposes to round invoice totals in the exporter. Below its answer, a framed Course Keeper alert says that the session breaks invariant 1, "One module computes every amount", states what the agent is doing and what it should do instead, quotes the agent, and offers four buttons: Tell the agent, Details, False alarm and Dismiss.](docs/images/alert.png)
@@ -85,7 +90,7 @@ The check catches an act that a rule names. Write each rule so that one sentence
 | **Avoid:** a general statement only | One module computes every amount. | No alert in 3 of 3 tries |
 | **Write:** a sentence that names the act | One module computes every amount. Never round, convert or add up money in other code, not even for display. | Alert in 3 of 3 tries |
 
-The replay tests ran on recorded sessions of one private project, and they are small. [Write the vision](docs/writing-rules.md) has the full results, the optional `ANTI-PATTERNS.md` file and what the tests did not measure. `ANTI-PATTERNS.md` and the placement of a learned sentence under an invariant need a numbered list in `VISION.md`: their sections and places name an invariant by its number, and a bullet has none.
+The replay tests ran on recorded sessions of one private project with an invariants file, and they are small. In a run on 2026-12-15, the check also raised an alert in 12 of 12 tries with a marked part, and in 12 of 12 with some of the invariants in a user `CLAUDE.md`. [Write the invariants](docs/writing-rules.md) has the full results, the optional `ANTI-PATTERNS.md` file and what the tests did not measure. `ANTI-PATTERNS.md` and the placement of a learned sentence under an invariant need a numbered list of project invariants: their sections and places name an invariant by its number, and a bullet has none.
 
 ## Commands
 
@@ -93,7 +98,7 @@ The commands work the same in the terminal and in the desktop app.
 
 | Command | What it does |
 | --- | --- |
-| `/course-keeper` | Shows the vision files found, the standing instructions, this session's alerts and the last check. |
+| `/course-keeper` | Shows where the invariants were found, the standing instructions, this session's alerts and the last check. |
 | `/course-keeper check` | Runs a check now. |
 | `/course-keeper off`, `on` | Switches the checks for this session. |
 | `/course-keeper forget <n>` | Removes standing instruction n. |
@@ -103,7 +108,7 @@ The commands work the same in the terminal and in the desktop app.
 
 - Each check is one call on the session's own model, billed to your credentials. It reuses the session's prompt cache while that cache entry is still live.
 - Each prompt you type, if it has at least 12 characters and is not a slash command, costs one small `haiku` call that looks for standing instructions.
-- Course Keeper keeps the standing instructions and alerts of the last 20 sessions in a file under your Claude Code configuration directory. It never writes `VISION.md`.
+- Course Keeper keeps the standing instructions and alerts of the last 20 sessions in a file under your Claude Code configuration directory. It never writes `INVARIANTS.md`, `AGENTS.md`, `CLAUDE.md` or `ANTI-PATTERNS.md`.
 
 [Reference](docs/reference.md) lists exactly what each call sends, the settings and the alert's layout.
 
@@ -113,12 +118,13 @@ The commands work the same in the terminal and in the desktop app.
 - VS Code has no row above the prompt. There, `/course-keeper` shows the alerts.
 - In the desktop app, a plugin you install on your computer for yourself (user or local scope) does not reach cloud sessions, and no plugin runs in WSL sessions.
 - Sessions without a person are skipped: `claude -p`, sessions that a program drives through the Agent SDK, sessions that another session drives, and subagents. A prompt that you type in the Code tab of the desktop app counts as a person's.
-- A check reads only the conversation and the vision. It cannot read files or run commands, and it can be wrong. You decide. In a test on 2026-11-25, it ran twice on each of 8 turns that had been judged sound and raised 6 alerts in 16 checks. The author judged 4 of them correct, because those turns did break the vision as written, and left 2 unresolved; none was judged false ([details](docs/writing-rules.md#false-alerts)).
+- A check reads only the conversation and the invariants. It cannot read files or run commands, and it can be wrong. You decide. In a test on 2026-11-25, it ran twice on each of 8 turns that had been judged sound and raised 6 alerts in 16 checks. All 6 were judged correct, because those turns did break the invariants as written. In a run on 2026-12-15 on the same turns, 1 of 16 checks raised a false alert with a marked part, and 2 of 16 with your own invariants beside it ([details](docs/writing-rules.md#false-alerts)).
 
 ## Turn it off
 
 - Checks for one session: `/course-keeper off`.
-- Everything for a project: remove or rename `VISION.md`.
+- A project's invariants: remove or rename `INVARIANTS.md`, and remove the mark from `AGENTS.md` and `CLAUDE.md`.
+- Your own invariants: remove the mark from your user `CLAUDE.md`. This stops them in every project. No setting turns them off for one project only.
 - Everything everywhere: `claude plugin disable course-keeper`, or `claude plugin uninstall course-keeper`. In the desktop app, use **Plugins** (or **Customize**) in the sidebar.
 
 ## Feedback

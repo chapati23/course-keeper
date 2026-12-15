@@ -1,13 +1,13 @@
 # Inspect and switch session checks
 
-A person can see which vision file Course Keeper reads, and can turn the automatic checks off or on for the current session. The switch is kept in the plugin's store. These commands send nothing to a model.
+A person can see where Course Keeper reads the invariants, and can turn the automatic checks off or on for the current session. The switch is kept in the plugin's store. These commands send nothing to a model.
 
 ## Sub-features
 
-- `session-status` shows the vision file, the switch, the standing instructions, the alerts and the last check.
+- `session-status` shows the source of the invariants, the switch, the standing instructions, the alerts and the last check.
 - `session-off` turns the automatic checks off for this session.
 - `session-on` turns them on again.
-- `session-no-vision` shows that Course Keeper does nothing in a project without a vision file.
+- `session-no-source` shows that Course Keeper does nothing in a project without a source of invariants.
 
 ## How to get to it (user POV)
 
@@ -20,17 +20,17 @@ A person can see which vision file Course Keeper reads, and can turn the automat
 Preconditions:
 
 - A fresh run from `control start`, and `control doctor "$RUN"` exits 0.
-- No prompt was typed yet. The fixture holds the default vision with two invariants.
+- No prompt was typed yet. The fixture holds the default `INVARIANTS.md` with two invariants.
 
 The whole recipe runs as `journeys/session`. The steps below are the same steps by hand.
 
-- **Status.** Run `control send "$RUN" "/course-keeper"`, then `control wait "$RUN" "Last check:" --after "❯ /course-keeper" --save status-fresh`. The answer starts with `course-keeper: VISION.md: <run>/scratch/project/VISION.md` and holds `Checks: on for this session.`, `Standing instructions:` with `none`, `Alerts in this session:` with `none`, and `Last check: none yet.`
+- **Status.** Run `control send "$RUN" "/course-keeper"`, then `control wait "$RUN" "Last check:" --after "❯ /course-keeper" --save status-fresh`. The answer starts with `course-keeper: INVARIANTS.md: <run>/scratch/project/INVARIANTS.md` and holds `Checks: on for this session.`, `Standing instructions:` with `none`, `Alerts in this session:` with `none`, and `Last check: none yet.`
 - **Off.** Run `control send "$RUN" "/course-keeper off"`, then `control wait "$RUN" "Course Keeper checks are off for this session." --after "❯ /course-keeper off"`. Enter `/course-keeper` again. The answer holds `Checks: off for this session.`
 - **Off, stored.** Run `control store "$RUN" --save store-off`. The record holds `"isOff": true`.
 - **On.** Run `control send "$RUN" "/course-keeper on"`, then wait for `Course Keeper checks are on for this session.` Status holds `Checks: on for this session.` and `control store "$RUN"` holds `"isOff": false`.
 - **Nothing sent.** Run `control requests "$RUN"`. It prints nothing and exits 0: slash commands alone start no model request. The journey asserts an empty request log.
-- **Vision untouched.** Compare `<run>/scratch/project/VISION.md` with `<evidence>/vision.md`. They are the same.
-- **No vision.** Start a second run with `control start --no-vision`. `control doctor` passes on the status line `VISION.md: not found. No checks run without it.` `/course-keeper check` answers `Check finished: did not run: no VISION.md found.` `journeys/session` does not run this step; [the standing-instruction journey](instructions.md) asserts the status line and that a prompt there starts no plugin request.
+- **Invariants untouched.** Compare `<run>/scratch/project/INVARIANTS.md` with `<evidence>/invariants.md`. They are the same.
+- **No source.** Start a second run with `control start --no-invariants`. `control doctor` passes on the status line `No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.` `/course-keeper check` answers `Check finished: did not run: no INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found.` `journeys/session` does not run this step; [the standing-instruction journey](instructions.md) asserts the status line and that a prompt there starts no plugin request.
 
 ## Gotchas
 

@@ -6,7 +6,7 @@ This directory is the maintained source for verifying what a person can do with 
 
 - Start a run with `control start` (terminal) or `control start --surface desktop` (the desktop stand-in). It prints the run directory (`RUN`) and the evidence directory.
 - `control doctor "$RUN"` exits 0 with every line `ok`.
-- The fixture project holds this vision, and no `ANTI-PATTERNS.md`:
+- The fixture project holds this `INVARIANTS.md`, and no `ANTI-PATTERNS.md`, `AGENTS.md` or user `CLAUDE.md`:
   1. **One module computes every amount.** No other code rounds money.
   2. **The tool never sends an invoice.** It writes files; the person sends them.
 - Never drive a session that `control start` did not start.
@@ -48,12 +48,13 @@ Keep implementation details out of the map. Name user paths, stable handles, req
 
 | Feature | Journey | What a pass shows |
 | --- | --- | --- |
-| [Session controls](session.md) | `journeys/session` | Status, off and on answer, the switch is stored, the vision file is untouched, and slash commands send nothing to a model. |
+| [Session controls](session.md) | `journeys/session` | Status, off and on answer, the switch is stored, `INVARIANTS.md` is untouched, and slash commands send nothing to a model. |
 | [Deviation alerts](alerts.md) | `journeys/alerts` | A check runs after a turn, the row shows the deviation, each of the four buttons does its job, later checks hear the answers, and a manual check runs while checks are off. |
-| [Standing instructions](instructions.md) | `journeys/instructions` | A stated instruction is noted, listed, sent to later checks, alerted on, withdrawn and restored; short prompts and projects without a vision send nothing. |
+| [Standing instructions](instructions.md) | `journeys/instructions` | A stated instruction is noted, listed, sent to later checks, alerted on, withdrawn and restored; short prompts and projects without a source of invariants send nothing. |
 | [Learn from a correction](learn.md) | `journeys/learn` | Learn finds the corrected act, shows it before the sentence, tests the sentence on session excerpts, reports the results, and writes no project file. |
+| [Where the invariants come from](sources.md) | `journeys/sources` | Without `INVARIANTS.md`, the marked part of `AGENTS.md` is named in the status and is exactly what the check gets; the person's own marked part follows a project's invariants as bullets under its heading, and alone it turns the checks on. |
 | [Alerts in the desktop app](desktop.md) | `journeys/desktop` | Under the desktop app's own Claude Code, a desktop person counts, the card is returned for the desktop surface with its parts, each button does its job, and the notice and the notification call reach the app's side. A stand-in: it does not show the app. |
 
-The first four journeys drive the terminal. `journeys/desktop` drives the stand-in and repeats the core of each feature there.
+The first five journeys drive the terminal. `journeys/desktop` drives the stand-in and repeats the core of each feature there.
 
-Not mapped yet: installing the plugin from the marketplace, the two file-name settings (`visionFile`, `antiPatternsFile`) and the line in the vision that names the anti-patterns file, the notification banner, the desktop app's own painting of the card, VS Code, Remote Control and Slack.
+Not mapped yet: installing the plugin from the marketplace, the two file-name settings (`invariantsFile`, `antiPatternsFile`) and the line in the invariants that names the anti-patterns file, the marked part of a project `CLAUDE.md`, the order of the sources when more than one exists (`INVARIANTS.md` before a marked `AGENTS.md`, `AGENTS.md` before `CLAUDE.md`), a personal part found through `HOME/.claude` when `CLAUDE_CONFIG_DIR` is not set, an anti-patterns file beside a marked part, the notification banner, the desktop app's own painting of the card, VS Code, Remote Control and Slack.

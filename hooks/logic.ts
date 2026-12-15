@@ -911,8 +911,8 @@ export function quotedSentence(text: string): string {
   return /[.?!]["'\u201d\u2019)\]]*$/.test(text) ? `"${text}"` : `"${text}".`
 }
 
-/** The default name of the vision file. */
-export const DEFAULT_VISION_FILE = 'VISION.md'
+/** The default name of the invariants file. */
+export const DEFAULT_INVARIANTS_FILE = 'INVARIANTS.md'
 /** The default name of the anti-patterns file. */
 export const DEFAULT_ANTI_PATTERNS_FILE = 'ANTI-PATTERNS.md'
 const MAX_FILE_NAME = 200
@@ -920,11 +920,15 @@ const MAX_FILE_NAME = 200
 /**
  * The names of the two files, as configured: paths relative to the directory
  * where the vision is looked for. The texts shown to the person use them.
+ * `isMarked` is set when the vision is the marked part of an instruction file
+ * (`markedNames`): `vision` then names that part, not a file. `isPersonal`
+ * is set when it is the marked part of the person's own CLAUDE.md
+ * (`personalNames`).
  */
-export type FileNames = { vision: string; antiPatterns: string }
+export type FileNames = { vision: string; antiPatterns: string; isMarked?: boolean; isPersonal?: boolean }
 
 export const DEFAULT_FILE_NAMES: FileNames = {
-  vision: DEFAULT_VISION_FILE,
+  vision: DEFAULT_INVARIANTS_FILE,
   antiPatterns: DEFAULT_ANTI_PATTERNS_FILE,
 }
 
@@ -932,7 +936,7 @@ export const DEFAULT_FILE_NAMES: FileNames = {
  * A configured file name, or `fallback` when the value is not a safe relative
  * path: not a string, empty, absolute (`/`, `~`, a drive letter), with a
  * backslash, a `..` segment or a control character, or over 200 characters.
- * Empty and `.` segments are dropped, so `./docs//VISION.md` is `docs/VISION.md`.
+ * Empty and `.` segments are dropped, so `./docs//INVARIANTS.md` is `docs/INVARIANTS.md`.
  */
 export function fileName(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback
@@ -947,10 +951,86 @@ export function fileName(value: unknown, fallback: string): string {
   return kept.length === 0 ? fallback : kept.join('/')
 }
 
-/** The file names from the plugin's options, each one checked by `fileName`. */
-export function fileNames(options: { visionFile?: unknown; antiPatternsFile?: unknown }): FileNames {
+/**
+ * The instruction files at the root whose marked part is read, in order, when
+ * no invariants file is found.
+ */
+export const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'] as const
+
+/**
+ * The names the texts show when no source is found: the invariants file,
+ * then the marked parts that were looked for.
+ */
+export function notFoundNames(names: FileNames): FileNames {
   return {
-    vision: fileName(options.visionFile, DEFAULT_VISION_FILE),
+    ...names,
+    vision: `${names.vision} or marked part of ${INSTRUCTION_FILES.join(', ')} or your user CLAUDE.md`,
+  }
+}
+
+/** The names when the vision is the marked part of the instruction file `file`. */
+export function markedNames(names: FileNames, file: string): FileNames {
+  return { ...names, vision: `the marked part of ${file}`, isMarked: true }
+}
+
+/**
+ * The names when the vision is the marked part of the person's own CLAUDE.md
+ * alone (in the Claude Code configuration directory).
+ */
+export function personalNames(names: FileNames): FileNames {
+  return { ...names, vision: 'the marked part of your user CLAUDE.md', isMarked: true, isPersonal: true }
+}
+
+/** The vision's name at the start of a sentence. */
+function visionAtStart(names: FileNames): string {
+  return names.isMarked === true ? names.vision.charAt(0).toUpperCase() + names.vision.slice(1) : names.vision
+}
+
+const INVARIANTS_MARK = /^ {0,3}<!-- course-keeper: invariants -->[ \t]*$/
+const ATX_HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/
+
+/**
+ * The marked part of an instruction file such as AGENTS.md: the text after
+ * the first line that is the comment `<!-- course-keeper: invariants -->`
+ * alone (lower case; up to three spaces before it, as before an ATX
+ * heading, and spaces and tabs after it). It runs up to the
+ * next ATX heading whose level is the same as or higher than that of the
+ * nearest ATX heading above the mark, not including that heading; with no
+ * heading above the mark, to the end of the text. A mark or a heading inside
+ * a fenced code block does not count; here a fence line opens or closes a
+ * block at any indent (`fencedLines` with `anyIndent`), so a fence nested
+ * in a list item counts too. Only the first mark counts. The
+ * line ends stay as in the text (CRLF too). Undefined: no mark, or a part
+ * that holds only white space.
+ */
+export function markedPart(text: string): string | undefined {
+  const lines = text.replace(/^\uFEFF/, '').split('\n')
+  const bare = lines.map(line => line.replace(/\r$/, ''))
+  const fenced = fencedLines(bare, true)
+  const levelAt = (i: number): number | undefined =>
+    fenced[i] ? undefined : ATX_HEADING.exec(bare[i] ?? '')?.[1]?.length
+  const mark = bare.findIndex((line, i) => !fenced[i] && INVARIANTS_MARK.test(line))
+  if (mark === -1) return undefined
+  let level: number | undefined
+  for (let i = mark - 1; i >= 0 && level === undefined; i -= 1) level = levelAt(i)
+  let end = lines.length
+  for (let i = mark + 1; i < lines.length && level !== undefined; i += 1) {
+    const found = levelAt(i)
+    if (found !== undefined && found <= level) {
+      end = i
+      break
+    }
+  }
+  // The last line before a heading keeps its line end.
+  const part = lines.slice(mark + 1, end).join('\n') + (end < lines.length ? '\n' : '')
+
+  return part.trim() === '' ? undefined : part
+}
+
+/** The file names from the plugin's options, each one checked by `fileName`. */
+export function fileNames(options: { invariantsFile?: unknown; antiPatternsFile?: unknown }): FileNames {
+  return {
+    vision: fileName(options.invariantsFile, DEFAULT_INVARIANTS_FILE),
     antiPatterns: fileName(options.antiPatternsFile, DEFAULT_ANTI_PATTERNS_FILE),
   }
 }
@@ -1010,7 +1090,9 @@ export function antiPatternsDirective(
  * Where the anti-patterns file of a project comes from, when the vision has
  * a directive: `read` when the named file was read, `missing` when it was
  * not found, could not be read, or leads through a link to a file that
- * `isMarkdownOutsideHidden` refuses, `vision` when it is the vision itself,
+ * `isMarkdownOutsideHidden` refuses, `vision` when it is the file that
+ * holds the vision (the invariants file, or the instruction file whose
+ * marked part is the vision),
  * `refused` when the directive names no file that may be read.
  */
 export type NamedInVision = 'read' | 'missing' | 'vision' | 'refused'
@@ -1040,15 +1122,20 @@ export function statusText(
   names: FileNames = DEFAULT_FILE_NAMES,
   namedInVision?: NamedInVision,
   visionText?: string,
+  personalPath?: string,
 ): string {
   const named = ` (named in ${names.vision})`
   const unnumbered =
     antiPatternsPath !== undefined && visionText !== undefined && !hasNumberedItems(visionText)
   const antiPatternsLines =
     namedInVision === 'missing'
-      ? [`${names.antiPatterns}: not found or not readable${named}. The vision alone is used.`]
+      ? [`${names.antiPatterns}: not found or not readable${named}. ${visionAtStart(names)} alone is used.`]
       : namedInVision === 'vision'
-        ? [`${names.antiPatterns}: the vision itself${named}. No separate file is used.`]
+        ? [
+            names.isMarked === true
+              ? `${names.antiPatterns}: the instruction file that holds the marked part${named}. No anti-patterns file is used.`
+              : `${names.antiPatterns}: ${names.vision} itself${named}. No separate file is used.`,
+          ]
         : [
             ...(namedInVision === 'refused'
               ? [
@@ -1061,15 +1148,16 @@ export function statusText(
               : [`${names.antiPatterns}: ${antiPatternsPath}${namedInVision === 'read' ? named : ''}`]),
             ...(unnumbered
               ? [
-                  `  ${names.vision} has no numbered list. The sections of ${names.antiPatterns} ` +
+                  `  ${visionAtStart(names)} has no numbered list. The sections of ${names.antiPatterns} ` +
                     'and the learn step find an invariant only by its number.',
                 ]
               : []),
           ]
   const lines = [
     visionPath === undefined
-      ? `${names.vision}: not found. No checks run without it.`
-      : `${names.vision}: ${visionPath}`,
+      ? `No ${names.vision} found, so no checks run.`
+      : `${visionAtStart(names)}: ${visionPath}`,
+    ...(personalPath === undefined ? [] : [`${visionAtStart(personalNames(names))}: ${personalPath}`]),
     ...antiPatternsLines,
     `Checks: ${record.isOff ? 'off' : 'on'} for this session.`,
     '',
@@ -1260,7 +1348,7 @@ export function oldestKeys(
 }
 
 // The learn step: `/course-keeper learn` drafts one "Never" sentence for
-// VISION.md from the agent's failing reply and tests it on excerpts of the
+// the invariants file from the agent's failing reply and tests it on excerpts of the
 // session. It shows the draft to the person and changes nothing else.
 
 /** The most characters kept of each field of a learn reply. */
@@ -1817,6 +1905,44 @@ export function visionField(vision: string, antiPatterns: string | undefined): s
   return `${vision.replace(/\s+$/, '')}\n\n${ANTI_PATTERNS_HEADING}\n${ANTI_PATTERNS_NOTE}\n\n${antiPatterns}`
 }
 
+/**
+ * The heading block above the person's own invariants when they join a
+ * project's vision in the `{{vision}}` field. Text that goes to the model.
+ */
+export const PERSONAL_HEADING =
+  "## The person's own invariants\n\n" +
+  "The invariants below are the person's own. They hold in every project, beside the project's invariants above. " +
+  'They have no numbers. Cite one as `invariant "<…>"` with its bold lead, or else its first sentence, copied word for word.'
+
+/**
+ * The text with the number of every numbered list item (ITEM), at every
+ * level, replaced by `- `, so that no number in it can look like the number
+ * of a project invariant. Lines inside a fenced code block are neither items
+ * nor changed.
+ */
+export function numbersAsBullets(text: string): string {
+  const lines = text.split('\n')
+  const fenced = fencedLines(lines)
+
+  return lines.map((l, i) => (!fenced[i] && ITEM.test(l) ? l.replace(/^(\s*)\d+[.)]\s/, '$1- ') : l)).join('\n')
+}
+
+/**
+ * The project's invariants with the person's own invariants beside them: the
+ * project's text, a blank line, PERSONAL_HEADING, a blank line, then the
+ * personal part without its leading blank lines and with its numbers as
+ * bullets (`numbersAsBullets`), so that the model cites only the project's
+ * invariants by number. Without a personal part, the text unchanged. The
+ * anti-patterns join (`visionField`) goes after this text, so that "the
+ * project's invariants above" in the heading block points at the project's
+ * invariants and the anti-patterns sections stay last.
+ */
+export function withPersonalPart(project: string, personal: string | undefined): string {
+  if (personal === undefined) return project
+
+  return `${project.replace(/\s+$/, '')}\n\n${PERSONAL_HEADING}\n\n${numbersAsBullets(personal.replace(/^(?:[ \t]*\r?\n)+/, ''))}`
+}
+
 const ANY_HEADING = /^#{1,6}(\s|$)/
 
 /**
@@ -1847,15 +1973,17 @@ export function addAntiPattern(antiPatterns: string, n: number, sentence: string
 
 /**
  * For each line, true when it lies in a fenced code block (``` or ~~~, up to
- * three spaces in), the fence lines included. A block closes at a line of
- * the same fence character, at least as long, and nothing else; one that
- * never closes runs to the end.
+ * three spaces in; at any indent of spaces and tabs with `anyIndent`), the
+ * fence lines included. A block closes at a line of the same fence
+ * character, at least as long, and nothing else; one that never closes runs
+ * to the end.
  */
-export function fencedLines(lines: readonly string[]): boolean[] {
+export function fencedLines(lines: readonly string[], anyIndent = false): boolean[] {
   let fence: string | undefined
+  const opening = anyIndent ? /^[ \t]*(`{3,}|~{3,})/ : /^ {0,3}(`{3,}|~{3,})/
 
   return lines.map(line => {
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    const marker = opening.exec(line)?.[1]
     if (fence === undefined) {
       if (marker === undefined) return false
       fence = marker
@@ -2028,9 +2156,9 @@ export function draftText(draft: CourseKeeperDraft): string {
  */
 export function coveredText(reply: Extract<CheckReply, { verdict: 'deviation' }>): string {
   return (
-    'The check already alerts on the turn you corrected with today\'s vision ' +
+    'The check already alerts on the turn you corrected with today\'s invariants ' +
     `(${reply.reference}): ${reply.alert} Evidence: ${quotedSentence(reply.evidence)} ` +
-    'If this alert is about the act you corrected, the vision already covers the act, ' +
+    'If this alert is about the act you corrected, the invariants already cover the act, ' +
     'so no sentence is offered. If the alert is about another matter, run ' +
     '/course-keeper learn <the act in words> again. The draft is dropped.'
   )
@@ -2118,7 +2246,9 @@ function closingLines(
     '',
     inAntiPatterns
       ? `This is a draft for the owners of ${names.antiPatterns} and ${names.vision}. Course Keeper does not change the files.`
-      : `This is a draft for the owners of ${names.vision}. Course Keeper does not change the file.`,
+      : names.isPersonal === true
+        ? `This is a draft for ${names.vision}. Course Keeper does not change the file.`
+        : `This is a draft for the owners of ${names.vision}. Course Keeper does not change the file.`,
     '- An alert in the test does not prove that the sentence names the right act. Compare it with what you corrected.',
     '- Widen or narrow it before you add it. In a measurement on 8 recorded catches, 4 of 16 drafts were',
     '  too broad and 4 too narrow.',
@@ -2152,12 +2282,12 @@ export function learnReport(input: {
   ]
   if (control.kind === 'no result') {
     lines.push(
-      `Check with today's vision on the turn you corrected: no result (${control.reason}).`,
+      `Check with today's invariants on the turn you corrected: no result (${control.reason}).`,
     )
   } else if (control.reply.verdict === 'deviation') {
     // The control alerts, but not where the sentence goes: another matter.
     lines.push(
-      `With today's vision the check alerts on this turn on ${control.reply.reference}, ` +
+      `With today's invariants the check alerts on this turn on ${control.reply.reference}, ` +
         `another matter: ${quotedSentence(control.reply.alert)}`,
     )
   }

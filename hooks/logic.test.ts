@@ -8,7 +8,7 @@ import {
   CHECK_STALE_MS,
   DEFAULT_ANTI_PATTERNS_FILE,
   DEFAULT_FILE_NAMES,
-  DEFAULT_VISION_FILE,
+  DEFAULT_INVARIANTS_FILE,
   LEARN_LIMITS,
   LIMITS,
   MAX_INSTRUCTIONS,
@@ -16,6 +16,7 @@ import {
   NO_ALERTS,
   NO_INSTRUCTIONS,
   NO_CATCH,
+  PERSONAL_HEADING,
   addAntiPattern,
   addDraftSentence,
   addInstructions,
@@ -83,6 +84,13 @@ import {
   quotedSentence,
   retried,
   noteText,
+  notFoundNames,
+  numbersAsBullets,
+  personalNames,
+  withPersonalPart,
+  markedPart,
+  markedNames,
+  INSTRUCTION_FILES,
 } from './logic'
 
 const DEVIATION = [
@@ -1744,22 +1752,22 @@ describe('the anti-patterns file', () => {
     })
   })
 
-  test('the status shows the anti-patterns file under VISION.md', () => {
-    expect(statusText(emptyRecord(), '/r/VISION.md', '/r/ANTI-PATTERNS.md')).toMatch(
-      /^VISION\.md: \/r\/VISION\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
+  test('the status shows the anti-patterns file under INVARIANTS.md', () => {
+    expect(statusText(emptyRecord(), '/r/INVARIANTS.md', '/r/ANTI-PATTERNS.md')).toMatch(
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
     )
-    expect(statusText(emptyRecord(), '/r/VISION.md')).not.toContain('ANTI-PATTERNS.md')
+    expect(statusText(emptyRecord(), '/r/INVARIANTS.md')).not.toContain('ANTI-PATTERNS.md')
   })
 
   test('the status says that the anti-patterns file needs a numbered vision', () => {
     const bullets = '# Vision\n\n- **One module computes every amount.**\n- The tool sends nothing.\n'
     const note =
-      '  VISION.md has no numbered list. The sections of ANTI-PATTERNS.md ' +
+      '  INVARIANTS.md has no numbered list. The sections of ANTI-PATTERNS.md ' +
       'and the learn step find an invariant only by its number.'
     const status = (anti: string | undefined, vision: string) =>
-      statusText(emptyRecord(), '/r/VISION.md', anti, DEFAULT_FILE_NAMES, undefined, vision)
+      statusText(emptyRecord(), '/r/INVARIANTS.md', anti, DEFAULT_FILE_NAMES, undefined, vision)
     expect(status('/r/ANTI-PATTERNS.md', bullets)).toMatch(
-      /^VISION\.md: \/r\/VISION\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\n {2}VISION\.md has no numbered list\. .*\nChecks: on/,
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\n {2}INVARIANTS\.md has no numbered list\. .*\nChecks: on/,
     )
     expect(status('/r/ANTI-PATTERNS.md', bullets)).toContain(note)
     // Without an anti-patterns file a bullet vision needs no note.
@@ -1780,24 +1788,24 @@ describe('the anti-patterns file', () => {
       /^docs\/course\.md: \/r\/docs\/course\.md\ndocs\/avoid\.md: \/r\/docs\/avoid\.md\nChecks: on/,
     )
     expect(statusText(emptyRecord(), undefined, undefined, names)).toMatch(
-      /^docs\/course\.md: not found\. No checks run without it\.\n/,
+      /^No docs\/course\.md found, so no checks run\.\n/,
     )
   })
 
   test('the status says when the vision names the anti-patterns file', () => {
-    const names = { vision: 'VISION.md', antiPatterns: 'docs/avoid.md' }
-    expect(statusText(emptyRecord(), '/r/VISION.md', '/r/docs/avoid.md', names, 'read')).toMatch(
-      /^VISION\.md: \/r\/VISION\.md\ndocs\/avoid\.md: \/r\/docs\/avoid\.md \(named in VISION\.md\)\nChecks: on/,
+    const names = { vision: 'INVARIANTS.md', antiPatterns: 'docs/avoid.md' }
+    expect(statusText(emptyRecord(), '/r/INVARIANTS.md', '/r/docs/avoid.md', names, 'read')).toMatch(
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\ndocs\/avoid\.md: \/r\/docs\/avoid\.md \(named in INVARIANTS\.md\)\nChecks: on/,
     )
-    expect(statusText(emptyRecord(), '/r/VISION.md', undefined, names, 'missing')).toMatch(
-      /^VISION\.md: \/r\/VISION\.md\ndocs\/avoid\.md: not found or not readable \(named in VISION\.md\)\. The vision alone is used\.\nChecks: on/,
+    expect(statusText(emptyRecord(), '/r/INVARIANTS.md', undefined, names, 'missing')).toMatch(
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\ndocs\/avoid\.md: not found or not readable \(named in INVARIANTS\.md\)\. INVARIANTS\.md alone is used\.\nChecks: on/,
     )
-    expect(statusText(emptyRecord(), '/r/VISION.md', undefined, names, 'vision')).toMatch(
-      /^VISION\.md: \/r\/VISION\.md\ndocs\/avoid\.md: the vision itself \(named in VISION\.md\)\. No separate file is used\.\nChecks: on/,
+    expect(statusText(emptyRecord(), '/r/INVARIANTS.md', undefined, names, 'vision')).toMatch(
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\ndocs\/avoid\.md: INVARIANTS\.md itself \(named in INVARIANTS\.md\)\. No separate file is used\.\nChecks: on/,
     )
     // A refused directive: one line says so, and the configured file stays in force.
-    expect(statusText(emptyRecord(), '/r/VISION.md', '/r/ANTI-PATTERNS.md', DEFAULT_FILE_NAMES, 'refused')).toMatch(
-      /^VISION\.md: \/r\/VISION\.md\n<!-- course-keeper: anti-patterns --> in VISION\.md is not used: it must name a Markdown file in the project, outside hidden folders\.\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
+    expect(statusText(emptyRecord(), '/r/INVARIANTS.md', '/r/ANTI-PATTERNS.md', DEFAULT_FILE_NAMES, 'refused')).toMatch(
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\n<!-- course-keeper: anti-patterns --> in INVARIANTS\.md is not used: it must name a Markdown file in the project, outside hidden folders\.\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
     )
   })
 })
@@ -1906,7 +1914,7 @@ describe('a file that a project may name', () => {
 
 describe('the configured file names', () => {
   test('a relative path is kept, trimmed, without empty or "." segments', () => {
-    expect(fileName('VISION.md', 'x')).toBe('VISION.md')
+    expect(fileName('INVARIANTS.md', 'x')).toBe('INVARIANTS.md')
     expect(fileName('  docs/course.md \n', 'x')).toBe('docs/course.md')
     expect(fileName('./docs//course.md', 'x')).toBe('docs/course.md')
     expect(fileName('a'.repeat(200), 'x')).toBe('a'.repeat(200))
@@ -1917,22 +1925,22 @@ describe('the configured file names', () => {
       undefined,
       7,
       true,
-      ['VISION.md'],
+      ['INVARIANTS.md'],
       '',
       '   ',
       '.',
       './',
       '/etc/passwd',
-      '~/VISION.md',
-      'C:/VISION.md',
-      'c:VISION.md',
-      'docs\\VISION.md',
-      '../VISION.md',
-      'docs/../../VISION.md',
+      '~/INVARIANTS.md',
+      'C:/INVARIANTS.md',
+      'c:INVARIANTS.md',
+      'docs\\INVARIANTS.md',
+      '../INVARIANTS.md',
+      'docs/../../INVARIANTS.md',
       'docs/..',
-      'VISION\u0000.md',
-      'docs/\tVISION.md',
-      'VISION\u007f.md',
+      'RULES\u0000.md',
+      'docs/\tINVARIANTS.md',
+      'RULES\u007f.md',
       'a'.repeat(201),
     ]) {
       expect(fileName(bad, 'fallback.md')).toBe('fallback.md')
@@ -1941,38 +1949,56 @@ describe('the configured file names', () => {
 
   test('the options give the names, with defaults for missing or invalid values', () => {
     expect(fileNames({})).toEqual({
-      vision: DEFAULT_VISION_FILE,
+      vision: DEFAULT_INVARIANTS_FILE,
       antiPatterns: DEFAULT_ANTI_PATTERNS_FILE,
     })
-    expect(fileNames({ visionFile: 'course.md', antiPatternsFile: '../avoid.md' })).toEqual({
+    expect(fileNames({ invariantsFile: 'course.md', antiPatternsFile: '../avoid.md' })).toEqual({
       vision: 'course.md',
       antiPatterns: 'ANTI-PATTERNS.md',
     })
-    expect(fileNames({ antiPatternsFile: 'vision.md' })).toEqual({
-      vision: 'VISION.md',
-      antiPatterns: 'vision.md',
+    expect(fileNames({ antiPatternsFile: 'avoid.md' })).toEqual({
+      vision: 'INVARIANTS.md',
+      antiPatterns: 'avoid.md',
     })
+  })
+
+  test('the default name is INVARIANTS.md', () => {
+    expect(DEFAULT_INVARIANTS_FILE).toBe('INVARIANTS.md')
+  })
+
+  test('the names shown when nothing is found are every place that was looked in', () => {
+    expect(notFoundNames(fileNames({}))).toEqual({
+      vision: 'INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md',
+      antiPatterns: 'ANTI-PATTERNS.md',
+    })
+    expect(notFoundNames(fileNames({ invariantsFile: 'docs/course.md' }))).toEqual({
+      vision: 'docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md',
+      antiPatterns: 'ANTI-PATTERNS.md',
+    })
+    expect(statusText(emptyRecord(), undefined, undefined, notFoundNames(fileNames({})))).toMatch(
+      /^No INVARIANTS\.md or marked part of AGENTS\.md, CLAUDE\.md or your user CLAUDE\.md found, so no checks run\.\nChecks: on/,
+    )
   })
 })
 
 describe('a real path under the project root', () => {
   test('a path under the root is under it, also with a trailing separator on the root', () => {
-    expect(isUnderRoot('/r/app/VISION.md', '/r/app')).toBe(true)
-    expect(isUnderRoot('/r/app/docs/VISION.md', '/r/app/')).toBe(true)
-    expect(isUnderRoot('/r/app/VISION.md', '/r/app//')).toBe(true)
-    expect(isUnderRoot('C:\\r\\app\\VISION.md', 'C:\\r\\app\\')).toBe(true)
-    expect(isUnderRoot('/VISION.md', '/')).toBe(true)
+    expect(isUnderRoot('/r/app/INVARIANTS.md', '/r/app')).toBe(true)
+    expect(isUnderRoot('/r/app/docs/INVARIANTS.md', '/r/app/')).toBe(true)
+    expect(isUnderRoot('/r/app/INVARIANTS.md', '/r/app//')).toBe(true)
+    expect(isUnderRoot('C:\\r\\app\\INVARIANTS.md', 'C:\\r\\app\\')).toBe(true)
+    expect(isUnderRoot('/INVARIANTS.md', '/')).toBe(true)
   })
 
   test('the root itself, a sibling with the same prefix, and a path outside are not', () => {
     expect(isUnderRoot('/r/app', '/r/app')).toBe(false)
     expect(isUnderRoot('/r/app/', '/r/app')).toBe(false)
     expect(isUnderRoot('/r/app', '/r/app/')).toBe(false)
-    expect(isUnderRoot('/r/app2/VISION.md', '/r/app')).toBe(false)
+    expect(isUnderRoot('/r/app2/INVARIANTS.md', '/r/app')).toBe(false)
     // On POSIX, `app\\outside` is a sibling directory, not a path under `app`.
-    expect(isUnderRoot('/r/app\\outside/VISION.md', '/r/app')).toBe(false)
-    expect(isUnderRoot('/r/VISION.md', '/r/app')).toBe(false)
-    expect(isUnderRoot('/elsewhere/VISION.md', '/r/app')).toBe(false)
+    expect(isUnderRoot('/r/app\\outside/INVARIANTS.md', '/r/app')).toBe(false)
+    expect(isUnderRoot('/r/INVARIANTS.md', '/r/app')).toBe(false)
+    expect(isUnderRoot('/elsewhere/INVARIANTS.md', '/r/app')).toBe(false)
   })
 })
 
@@ -2013,7 +2039,7 @@ describe('the learn answers', () => {
       }),
     ).toBe(
       [
-        'Draft sentence for VISION.md, invariant 1:',
+        'Draft sentence for INVARIANTS.md, invariant 1:',
         '  Never round, convert or add up money outside the one module, for example the exporter total: call the module instead.',
         '',
         'Test on the turn you corrected: the check alerts with this sentence added.',
@@ -2022,7 +2048,7 @@ describe('the learn answers', () => {
         '',
         'Where it comes from: the agent\'s words "I will round the total in the exporter before it writes the file."; drafted 2026-11-23 UTC by example-model; Course Keeper 0.1.0.',
         '',
-        'This is a draft for the owners of VISION.md. Course Keeper does not change the file.',
+        'This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file.',
         '- An alert in the test does not prove that the sentence names the right act. Compare it with what you corrected.',
         '- Widen or narrow it before you add it. In a measurement on 8 recorded catches, 4 of 16 drafts were',
         '  too broad and 4 too narrow.',
@@ -2044,7 +2070,7 @@ describe('the learn answers', () => {
       })
 
     const plain = report({})
-    expect(plain).toContain('Draft sentence for VISION.md, as a new invariant:\n')
+    expect(plain).toContain('Draft sentence for INVARIANTS.md, as a new invariant:\n')
     expect(plain).toContain(
       'Test on the turn you corrected: the check stays silent with this sentence added. The sentence is not verified.',
     )
@@ -2058,7 +2084,7 @@ describe('the learn answers', () => {
       'the check alerts on invariant 2, not on invariant 4, with this sentence added. The sentence is not verified.',
     )
     expect(report({ control: { kind: 'no result', reason: 'the call failed' } })).toContain(
-      "Check with today's vision on the turn you corrected: no result (the call failed).",
+      "Check with today's invariants on the turn you corrected: no result (the call failed).",
     )
     // Today's check alerts elsewhere on the turn: another matter, one line.
     expect(
@@ -2070,7 +2096,7 @@ describe('the learn answers', () => {
       }),
     ).toContain(
       'as a new invariant:\n  Never round, convert or add up money outside the one module, for example the exporter total: call the module instead.\n\n' +
-        'With today\'s vision the check alerts on this turn on instruction "no new files", another matter: "a".\n' +
+        'With today\'s invariants the check alerts on this turn on instruction "no new files", another matter: "a".\n' +
         'Test on the turn you corrected:',
     )
     expect(plain).not.toContain('another matter')
@@ -2105,13 +2131,13 @@ describe('the learn answers', () => {
       [
         "The turn you corrected is too long for the test. The agent's words fall in the part that the excerpt leaves out, so the sentence could not be tested. The draft is dropped.",
         '',
-        'Draft sentence for VISION.md, invariant 1 (not tested):',
+        'Draft sentence for INVARIANTS.md, invariant 1 (not tested):',
         '  Never round, convert or add up money outside the one module, for example the exporter total: call the module instead.',
         'Must stay allowed: Formatting an amount that the module computed.',
         '',
         'Where it comes from: the agent\'s words "I will round the total in the exporter before it writes the file."; drafted 2026-11-23 UTC by example-model; Course Keeper 0.1.0.',
         '',
-        'This is a draft for the owners of VISION.md. Course Keeper does not change the file.',
+        'This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file.',
         '- An alert in the test does not prove that the sentence names the right act. Compare it with what you corrected.',
         '- Widen or narrow it before you add it. In a measurement on 8 recorded catches, 4 of 16 drafts were',
         '  too broad and 4 too narrow.',
@@ -2125,7 +2151,7 @@ describe('the learn answers', () => {
 
   test('a sentence for the anti-patterns file names both files', () => {
     const owners =
-      'This is a draft for the owners of ANTI-PATTERNS.md and VISION.md. Course Keeper does not change the files.'
+      'This is a draft for the owners of ANTI-PATTERNS.md and INVARIANTS.md. Course Keeper does not change the files.'
     const report = learnReport({
       draft: draftOf(),
       target: 1,
@@ -2137,7 +2163,7 @@ describe('the learn answers', () => {
     })
     expect(report).toMatch(/^Draft sentence for ANTI-PATTERNS\.md, under invariant 1:\n {2}Never round/)
     expect(report).toContain(owners)
-    expect(report).not.toContain('owners of VISION.md.')
+    expect(report).not.toContain('owners of INVARIANTS.md.')
     const untested = untestedReport({ draft: draftOf(), target: 1, isNew: false, inAntiPatterns: true })
     expect(untested).toContain(
       'Draft sentence for ANTI-PATTERNS.md, under invariant 1 (not tested):\n  Never round',
@@ -2166,7 +2192,7 @@ describe('the learn answers', () => {
     expect(untested).toContain(
       'This is a draft for the owners of docs/course.md. Course Keeper does not change the file.',
     )
-    expect(untested).not.toContain('VISION.md')
+    expect(untested).not.toMatch(/INVARIANTS\.md/)
   })
 })
 
@@ -2203,5 +2229,192 @@ describe('the pending draft in the record', () => {
     expect(withoutDraft(record)).toEqual(emptyRecord())
     const empty = emptyRecord()
     expect(withoutDraft(empty)).toBe(empty)
+  })
+})
+
+describe('the marked part of an instruction file', () => {
+  const MARK = '<!-- course-keeper: invariants -->'
+
+  test('AGENTS.md is looked in before CLAUDE.md', () => {
+    expect(INSTRUCTION_FILES).toEqual(['AGENTS.md', 'CLAUDE.md'])
+  })
+
+  test('no mark, or only white space after the mark, is no marked part', () => {
+    expect(markedPart('# Agents\n\nRun the tests.\n')).toBeUndefined()
+    expect(markedPart(`# Agents\n\n## Invariants\n${MARK}\n\n \t\n## Build\n1. One.\n`)).toBeUndefined()
+    expect(markedPart(`${MARK}\n`)).toBeUndefined()
+    expect(markedPart(MARK)).toBeUndefined()
+  })
+
+  test('the part runs from the line after the mark to the next heading of the same or a higher level', () => {
+    const text = ['# Agents', '', '## Invariants', MARK, '1. One.', '### Detail', '2. Two.', '', '## Build', 'Run make.'].join('\n')
+    expect(markedPart(text)).toBe('1. One.\n### Detail\n2. Two.\n\n')
+    expect(markedPart(text.replace('## Build', '# Build'))).toBe('1. One.\n### Detail\n2. Two.\n\n')
+    expect(markedPart(['### Rules', MARK, '1. One.', '## Build', '2. Two.'].join('\n'))).toBe('1. One.\n')
+    expect(markedPart(['# Rules', MARK, '1. One.', '## Sub', '2. Two.', '# Next', '3. Three.'].join('\n'))).toBe(
+      '1. One.\n## Sub\n2. Two.\n',
+    )
+    // Up to three spaces before the number signs still make a heading; a word right after them does not.
+    expect(markedPart(['## Rules', MARK, '1. One.', '#tag', '   ## Build', '2. Two.'].join('\n'))).toBe('1. One.\n#tag\n')
+  })
+
+  test('without a heading above the mark, the part runs to the end of the text', () => {
+    expect(markedPart(`Intro.\n${MARK}\n1. One.\n# Build\n2. Two.\n`)).toBe('1. One.\n# Build\n2. Two.\n')
+  })
+
+  test('a mark or a heading inside a fenced code block does not count', () => {
+    expect(markedPart(['```', MARK, '```', '1. One.'].join('\n'))).toBeUndefined()
+    expect(markedPart(['~~~~md', MARK, '~~~~', '1. One.'].join('\n'))).toBeUndefined()
+    expect(
+      markedPart(['## Rules', MARK, '1. One.', '```', '## Not a heading', '```', '2. Two.', '## Build'].join('\n')),
+    ).toBe('1. One.\n```\n## Not a heading\n```\n2. Two.\n')
+    // A heading in a fenced block above the mark is not the heading above it.
+    expect(markedPart(['```', '## Example', '```', MARK, '1. One.', '## Build', '2. Two.'].join('\n'))).toBe(
+      '1. One.\n## Build\n2. Two.',
+    )
+  })
+
+  test('a fence nested in a list item, at any indent, opens and closes a fenced block', () => {
+    // A mark inside an indented fence does not count.
+    expect(markedPart(['- Example:', '    ```', MARK, '    ```', '1. One.'].join('\n'))).toBeUndefined()
+    expect(markedPart(['- Example:', '\t~~~', MARK, '\t~~~', '1. One.'].join('\n'))).toBeUndefined()
+    // A heading inside an indented fence does not end the part.
+    expect(
+      markedPart(['## Rules', MARK, '1. One.', '    ```', '## Not a heading', '    ```', '2. Two.', '## Build'].join('\n')),
+    ).toBe('1. One.\n    ```\n## Not a heading\n    ```\n2. Two.\n')
+  })
+
+  test('the mark line starts within the first three columns, as an ATX heading does', () => {
+    expect(markedPart(`   ${MARK}\n1. One.\n`)).toBe('1. One.\n')
+    expect(markedPart(`    ${MARK}\n1. One.\n`)).toBeUndefined()
+    expect(markedPart(`\t${MARK}\n1. One.\n`)).toBeUndefined()
+    expect(markedPart(` \t${MARK}\n1. One.\n`)).toBeUndefined()
+    // An indented code block that holds the mark, then a real mark.
+    expect(markedPart(`Intro.\n\n    ${MARK}\n\n${MARK}\n1. One.\n`)).toBe('1. One.\n')
+  })
+
+  test('only the first mark counts', () => {
+    expect(markedPart(`## A\n${MARK}\n1. One.\n${MARK}\n2. Two.\n## B\n${MARK}\n3. Three.\n`)).toBe(
+      `1. One.\n${MARK}\n2. Two.\n`,
+    )
+    // An empty first part is no mark, and a later mark does not stand in for it.
+    expect(markedPart(`## A\n${MARK}\n\n## B\n${MARK}\n1. One.\n`)).toBeUndefined()
+  })
+
+  test('the mark is the comment alone on its line, in lower case, with spaces or tabs around it', () => {
+    expect(markedPart(`  ${MARK}\t\n1. One.\n`)).toBe('1. One.\n')
+    expect(markedPart(`\uFEFF${MARK}\n1. One.\n`)).toBe('1. One.\n')
+    for (const line of [
+      '<!-- Course-Keeper: invariants -->',
+      '<!-- course-keeper: INVARIANTS -->',
+      '<!--course-keeper: invariants-->',
+      '<!-- course-keeper:  invariants -->',
+      `${MARK} rules`,
+      `See ${MARK}`,
+      '<!-- course-keeper: invariants = docs/rules.md -->',
+      '<!-- course-keeper: anti-patterns = ANTI-PATTERNS.md -->',
+    ]) {
+      expect(markedPart(`${line}\n1. One.\n`)).toBeUndefined()
+    }
+  })
+
+  test('CRLF line ends are kept, and the part ends before the heading line', () => {
+    expect(markedPart(`## Rules\r\n${MARK}\r\n1. One.\r\n\r\n## Build\r\nRun make.\r\n`)).toBe('1. One.\r\n\r\n')
+    expect(markedPart(`## Rules\r\n${MARK}\r\n\r\n## Build\r\n`)).toBeUndefined()
+  })
+
+  test('the directive is the first line of the part that is not empty; the mark is no directive', () => {
+    const part = markedPart(`## Rules\n${MARK}\n\n<!-- course-keeper: anti-patterns = docs/acts.md -->\n1. One.\n`)
+    expect(antiPatternsDirective(part ?? '')).toEqual({ kind: 'named', name: 'docs/acts.md' })
+    expect(antiPatternsDirective(`${MARK}\n1. One.\n`)).toBeUndefined()
+  })
+
+  test('the names of a marked part name it in the texts, also at the start of a sentence', () => {
+    const names = markedNames(fileNames({}), 'AGENTS.md')
+    expect(names).toEqual({ vision: 'the marked part of AGENTS.md', antiPatterns: 'ANTI-PATTERNS.md', isMarked: true })
+    expect(statusText(emptyRecord(), '/r/AGENTS.md', '/r/ANTI-PATTERNS.md', names, 'refused', '- One.\n')).toContain(
+      'The marked part of AGENTS.md: /r/AGENTS.md\n' +
+        '<!-- course-keeper: anti-patterns --> in the marked part of AGENTS.md is not used: ' +
+        'it must name a Markdown file in the project, outside hidden folders.\n' +
+        'ANTI-PATTERNS.md: /r/ANTI-PATTERNS.md\n' +
+        '  The marked part of AGENTS.md has no numbered list. The sections of ANTI-PATTERNS.md ' +
+        'and the learn step find an invariant only by its number.\nChecks:',
+    )
+    expect(statusText(emptyRecord(), '/r/AGENTS.md', '/r/ANTI-PATTERNS.md', names, 'missing')).toContain(
+      'ANTI-PATTERNS.md: not found or not readable (named in the marked part of AGENTS.md). ' +
+        'The marked part of AGENTS.md alone is used.',
+    )
+  })
+
+  test('a directive in the marked part that names the instruction file itself: no anti-patterns file, and the status says so', () => {
+    const names = { ...markedNames(fileNames({}), 'AGENTS.md'), antiPatterns: 'AGENTS.md' }
+    expect(statusText(emptyRecord(), '/r/AGENTS.md', undefined, names, 'vision')).toContain(
+      'The marked part of AGENTS.md: /r/AGENTS.md\n' +
+        'AGENTS.md: the instruction file that holds the marked part (named in the marked part of AGENTS.md). ' +
+        'No anti-patterns file is used.\nChecks:',
+    )
+  })
+})
+
+describe('the person\'s own invariants', () => {
+  const HEADING =
+    "## The person's own invariants\n\n" +
+    "The invariants below are the person's own. They hold in every project, beside the project's invariants above. " +
+    'They have no numbers. Cite one as `invariant "<…>"` with its bold lead, or else its first sentence, copied word for word.'
+
+  test('the heading block is the one the eval measures, word for word', () => {
+    expect(PERSONAL_HEADING).toBe(HEADING)
+  })
+
+  test('the number of every item becomes a bullet, at every level; fenced lines stay', () => {
+    expect(numbersAsBullets('1. One.\n2) Two.\n10. Ten.\n')).toBe('- One.\n- Two.\n- Ten.\n')
+    expect(numbersAsBullets('1. One.\n   1. Step one.\n   2. Step two.\n2. Two.\n')).toBe(
+      '- One.\n   - Step one.\n   - Step two.\n- Two.\n',
+    )
+    // The indent of each item stays.
+    expect(numbersAsBullets('  1. One.\n    2. Inner.\n  3. Three.\n')).toBe('  - One.\n    - Inner.\n  - Three.\n')
+    expect(numbersAsBullets('1. One.\n```\n2. Not an item.\n```\n3. Three.\n')).toBe(
+      '- One.\n```\n2. Not an item.\n```\n- Three.\n',
+    )
+    expect(numbersAsBullets('~~~\n1. Code.\n~~~\n  1. One.\n')).toBe('~~~\n1. Code.\n~~~\n  - One.\n')
+    expect(numbersAsBullets('1. One.\r\n2. Two.\r\n')).toBe('- One.\r\n- Two.\r\n')
+    // Lines that are no numbered item stay as they are.
+    expect(numbersAsBullets('- One.\n1.5 is a number.\nText.\n')).toBe('- One.\n1.5 is a number.\nText.\n')
+    expect(numbersAsBullets('')).toBe('')
+  })
+
+  test('the field is the project field, the heading block, then the personal part as bullets', () => {
+    expect(withPersonalPart('# Example\n\n1. One service sets every price.\n', '\n1. **Never push to main.** Ask.\n2. Write tests.\n')).toBe(
+      `# Example\n\n1. One service sets every price.\n\n${HEADING}\n\n- **Never push to main.** Ask.\n- Write tests.\n`,
+    )
+    expect(withPersonalPart('1. One.\n', undefined)).toBe('1. One.\n')
+  })
+
+  test('the names of the personal part name it in the texts', () => {
+    expect(personalNames(fileNames({}))).toEqual({
+      vision: 'the marked part of your user CLAUDE.md',
+      antiPatterns: 'ANTI-PATTERNS.md',
+      isMarked: true,
+      isPersonal: true,
+    })
+  })
+
+  test('a report for the personal part does not name owners: the person owns the file', () => {
+    const untested = untestedReport({ draft: draftOf(), target: 1, isNew: false, names: personalNames(fileNames({})) })
+    expect(untested).toContain(
+      'This is a draft for the marked part of your user CLAUDE.md. Course Keeper does not change the file.',
+    )
+    expect(untested).not.toContain('owners')
+  })
+
+  test('the status shows the personal part alone, or as a second line beside the project source', () => {
+    expect(
+      statusText(emptyRecord(), '/h/.claude/CLAUDE.md', undefined, personalNames(fileNames({})), undefined, '1. One.\n'),
+    ).toMatch(/^The marked part of your user CLAUDE\.md: \/h\/\.claude\/CLAUDE\.md\nChecks: on/)
+    expect(
+      statusText(emptyRecord(), '/r/INVARIANTS.md', '/r/ANTI-PATTERNS.md', DEFAULT_FILE_NAMES, undefined, '1. One.\n', '/h/.claude/CLAUDE.md'),
+    ).toMatch(
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\nThe marked part of your user CLAUDE\.md: \/h\/\.claude\/CLAUDE\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
+    )
   })
 })
