@@ -1739,8 +1739,15 @@ describe('the anti-patterns file', () => {
     expect(fencedLines(['```', '# x'])).toEqual([true, true])
     // With any indent, a block can open on a list item; inline code there opens none.
     expect(fencedLines(['- ```md', '  # x', '  ```', 'b'], true)).toEqual([true, true, true, false])
-    expect(fencedLines(['1. - ~~~', 'x', '  ~~~', 'b'], true)).toEqual([true, true, true, false])
+    expect(fencedLines(['1. - ~~~', '', '     x', '     ~~~', 'b'], true)).toEqual([true, true, true, true, false])
+    expect(fencedLines(['-\t```', '\tx', '    ```', 'b'], true)).toEqual([true, true, true, false])
     expect(fencedLines(['- ```make``` builds', 'b'], true)).toEqual([false, false])
+    // Such a block ends with its list item, also when no fence line closes it.
+    expect(fencedLines(['- ``` marks a block.', '', 'b'], true)).toEqual([true, true, false])
+    expect(fencedLines(['- ~~~old~~~ text', '- next'], true)).toEqual([true, false])
+    expect(fencedLines(['- ```sh', '  make', '- ```', 'b'], true)).toEqual([true, true, true, false])
+    // Outside a list, a block still runs to its closing line.
+    expect(fencedLines(['  ```', 'x', '```', 'b'], true)).toEqual([true, true, true, false])
   })
 
   test('with an anti-patterns file, a sentence for an invariant goes into the anti-patterns text', () => {
@@ -2467,8 +2474,16 @@ describe('the line that names the invariants file', () => {
     }
   })
 
-  test('a long run of spaces in an unfinished line costs no time', () => {
+  test('a list item that opens a code block does not hide the mark or the line after it', () => {
+    const before = '# A\n\n- ``` blocks must name a language\n- next\n\n## Rules\n\n'
+    expect(markedPart(`${before}<!-- course-keeper: invariants -->\n1. Rule.\n`)).toBe('1. Rule.\n')
+    expect(invariantsFileLine(`${before}${line('VISION.md')}\n`)).toEqual({ kind: 'named', name: 'VISION.md' })
+    expect(appendInvariants('# A\n\n- ``` marks a block.\n', [{ lead: 'L.', sentence: 'Never x.' }])).toHaveProperty('text')
+  })
+
+  test('a long run of spaces or backticks costs no time', () => {
     const started = Date.now()
+    expect(invariantsFileLine(`${'`'.repeat(200000)}x\`\n${'- '.repeat(100000)}x\n${line('VISION.md')}\n`)).toEqual({ kind: 'named', name: 'VISION.md' })
     expect(invariantsFileLine(`<!-- course-keeper: invariants =${' '.repeat(200000)}x\n${line('VISION.md')}\n`)).toEqual({ kind: 'named', name: 'VISION.md' })
     expect(Date.now() - started).toBeLessThan(1000)
   })

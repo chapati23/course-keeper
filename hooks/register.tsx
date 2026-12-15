@@ -1480,7 +1480,7 @@ function droppedNote(n: number): string[] {
 async function draftInvariants($: $, id: string, started: number): Promise<string> {
   const place = await projectRoot($)
   if (place === undefined) return NO_ROOT
-  const existing = await readProjectVision($)
+  const { vision: existing, line } = await readProjectSource($)
   if (existing !== undefined) return hasSourceText(existing)
   const target = await initTarget($, place)
   if ('refusal' in target) return target.refusal
@@ -1499,6 +1499,13 @@ async function draftInvariants($: $, id: string, started: number): Promise<strin
   }
   const material = initMaterial(found.sources)
   const notes = [
+    ...(line === undefined
+      ? []
+      : [
+          `${line.file} names an invariants file that Course Keeper cannot use` +
+            `${line.name === undefined ? '' : ` (${line.name})`}. ` +
+            'init does not write that file. Correct or remove that line, or keep the list in that file yourself.',
+        ]),
     ...found.notes,
     ...material.cut.map(path => `Cut to fit the size limit: ${path}`),
     ...(material.skipped.length === 0

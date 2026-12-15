@@ -2498,6 +2498,24 @@ test('a named file that is missing gives way to the other places, and the status
   expect(forks).toHaveLength(1)
 })
 
+test('the line on a named file that is not used follows the personal part, and init says that it does not write that file', async ($, on) => {
+  const { files } = world(on, () => 'verdict: none', 'none', {
+    env: { HOME: '/home/p' },
+    complete: () => 'result: draft\n\nlead: Tests run.\nsentence: Never skip the tests.\nsource: /work/repo/AGENTS.md\nquote: "Never skip the unit tests."\n',
+  })
+  files['/home/p/.claude/CLAUDE.md'] = `${MARK}\n1. Mine.\n`
+  files['/work/repo/AGENTS.md'] = `Never skip the unit tests.\n\n${NAME_LINE}\n`
+  expect((await status($)).split('\n').slice(0, 3)).toEqual([
+    'INVARIANTS.md: /work/repo/INVARIANTS.md',
+    'The marked part of your user CLAUDE.md: /home/p/.claude/CLAUDE.md',
+    'VISION.md: not found or not readable (named in AGENTS.md). Course Keeper looked in the other places.',
+  ])
+  delete files['/work/repo/INVARIANTS.md']
+  expect(await command($, 'init')).toContain(
+    'AGENTS.md names an invariants file that Course Keeper cannot use (VISION.md). init does not write that file.',
+  )
+})
+
 test('the status describes one lookup: a named file that appears during it does not mark another source as named', async ($, on) => {
   let seen = 0
   const held: { files?: Record<string, string> } = {}
