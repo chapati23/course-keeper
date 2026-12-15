@@ -2498,6 +2498,24 @@ test('a named file that is missing gives way to the other places, and the status
   expect(forks).toHaveLength(1)
 })
 
+test('the status describes one lookup: a named file that appears during it does not mark another source as named', async ($, on) => {
+  let seen = 0
+  const held: { files?: Record<string, string> } = {}
+  const { files } = world(on, () => 'verdict: none', 'none', {
+    spy: (op, path) => {
+      // Right after the first look for the named file, the file appears.
+      if (op === 'stat' && path === '/work/repo/INVARIANTS.md' && seen++ === 0 && held.files) held.files['/work/repo/VISION.md'] = '1. Late.\n'
+    },
+  })
+  held.files = files
+  files['/work/repo/AGENTS.md'] = `${NAME_LINE}\n`
+  expect((await status($)).split('\n').slice(0, 2)).toEqual([
+    'INVARIANTS.md: /work/repo/INVARIANTS.md',
+    'VISION.md: not found or not readable (named in AGENTS.md). Course Keeper looked in the other places.',
+  ])
+  expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md (named in AGENTS.md)')
+})
+
 test('a named file that is no Markdown file in the project, outside hidden folders, is not read', async ($, on) => {
   const { forks, files, links } = world(on, () => 'verdict: none')
   files['/work/repo/.env'] = 'TOKEN=secret\n'

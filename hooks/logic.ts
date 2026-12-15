@@ -1107,8 +1107,16 @@ export function antiPatternsDirective(
   return name !== '' && isMarkdownOutsideHidden(name) ? { kind: 'named', name } : { kind: 'refused' }
 }
 
-const INVARIANTS_FILE_LINE =
-  /^ {0,3}<!--[ \t]*course-keeper:[ \t]*invariants[ \t]*=[ \t]*(.*?)[ \t]*-->[ \t]*$/i
+const INVARIANTS_FILE_START = /^ {0,3}<!--[ \t]*course-keeper:[ \t]*invariants[ \t]*=/i
+
+/** The name in a line that is the invariants file comment alone; undefined for any other line. */
+function namedInLine(line: string): string | undefined {
+  const start = INVARIANTS_FILE_START.exec(line)?.[0]
+  const end = line.indexOf('-->')
+  if (start === undefined || end < start.length || line.slice(end + 3).trim() !== '') return undefined
+
+  return line.slice(start.length, end).trim()
+}
 
 /**
  * The invariants file that a project's AGENTS.md or CLAUDE.md names, in one
@@ -1125,9 +1133,9 @@ export function invariantsFileLine(
   // A byte order mark before the first line does not count.
   const lines = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).split('\n').map(line => line.replace(/\r$/, ''))
   const fenced = fencedLines(lines, true)
-  const at = lines.findIndex((line, i) => !fenced[i] && INVARIANTS_FILE_LINE.test(line))
+  const at = lines.findIndex((line, i) => !fenced[i] && namedInLine(line) !== undefined)
   if (at === -1) return undefined
-  const name = fileName(INVARIANTS_FILE_LINE.exec(lines[at] ?? '')?.[1], '')
+  const name = fileName(namedInLine(lines[at] ?? ''), '')
 
   return name !== '' && isMarkdownOutsideHidden(name) ? { kind: 'named', name } : { kind: 'refused' }
 }
@@ -2093,7 +2101,11 @@ export function fencedLines(lines: readonly string[], anyIndent = false): boolea
  */
 export function scanFences(lines: readonly string[], anyIndent = false): { fenced: boolean[]; isOpen: boolean } {
   let fence: string | undefined
-  const opening = anyIndent ? /^[ \t]*(`{3,}|~{3,})/ : /^ {0,3}(`{3,}|~{3,})/
+  // With `anyIndent`, a block can also open right after list markers ("- ```"), and a backtick
+  // fence with a backtick after it on its line is inline code, no fence.
+  const opening = anyIndent
+    ? /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}(?!.*`)|~{3,})/
+    : /^ {0,3}(`{3,}|~{3,})/
   const fenced = lines.map(line => {
     const marker = opening.exec(line)?.[1]
     if (fence === undefined) {

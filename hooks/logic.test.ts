@@ -1737,6 +1737,10 @@ describe('the anti-patterns file', () => {
     expect(fencedLines(['   ```', '# x', '``` js', '```', 'b'])).toEqual([true, true, true, true, false])
     expect(fencedLines(['    ```', '# x'])).toEqual([false, false])
     expect(fencedLines(['```', '# x'])).toEqual([true, true])
+    // With any indent, a block can open on a list item; inline code there opens none.
+    expect(fencedLines(['- ```md', '  # x', '  ```', 'b'], true)).toEqual([true, true, true, false])
+    expect(fencedLines(['1. - ~~~', 'x', '  ~~~', 'b'], true)).toEqual([true, true, true, false])
+    expect(fencedLines(['- ```make``` builds', 'b'], true)).toEqual([false, false])
   })
 
   test('with an anti-patterns file, a sentence for an invariant goes into the anti-patterns text', () => {
@@ -2454,10 +2458,19 @@ describe('the line that names the invariants file', () => {
       `Write ${line('VISION.md')} here.\n`,
       `    ${line('VISION.md')}\n`,
       `- list\n  ~~~\n  ${line('VISION.md')}\n  ~~~\n`,
+      `- \`\`\`md\n  ${line('VISION.md')}\n  \`\`\`\n`,
+      `${line('VISION.md')} ${line('b.md')}\n`,
+      '<!-- course-keeper: invariants = VISION.md\n-->\n',
       '# Agents\n',
     ]) {
       expect(invariantsFileLine(text)).toBe(undefined)
     }
+  })
+
+  test('a long run of spaces in an unfinished line costs no time', () => {
+    const started = Date.now()
+    expect(invariantsFileLine(`<!-- course-keeper: invariants =${' '.repeat(200000)}x\n${line('VISION.md')}\n`)).toEqual({ kind: 'named', name: 'VISION.md' })
+    expect(Date.now() - started).toBeLessThan(1000)
   })
 
   test('a name that may not be read is refused, and a later line does not replace it', () => {

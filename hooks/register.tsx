@@ -277,13 +277,18 @@ type Vision = {
  * its own; only `/course-keeper init`, which the person runs, sends a request.
  */
 async function readVision($: $): Promise<Vision | undefined> {
-  const [project, personal] = await Promise.all([readProjectVision($), readPersonalPart($)])
+  return (await readSources($)).vision
+}
+
+/** `readVision`, and what became of the project's line that names the invariants file, from the same reads. */
+async function readSources($: $): Promise<{ vision?: Vision; line?: NamedInvariants }> {
+  const [{ vision: project, line }, personal] = await Promise.all([readProjectSource($), readPersonalPart($)])
   if (project === undefined) {
-    return personal === undefined ? undefined : { ...personal, names: personalNames(files) }
+    return personal === undefined ? { line } : { vision: { ...personal, names: personalNames(files) }, line }
   }
 
   // The same marked part twice (a session in the configuration directory) is read once.
-  return personal === undefined || personal.text === project.text ? project : { ...project, personal }
+  return { vision: personal === undefined || personal.text === project.text ? project : { ...project, personal }, line }
 }
 
 /**
@@ -312,10 +317,24 @@ async function readVision($: $): Promise<Vision | undefined> {
  * directive is the first line of the part that is not empty.
  */
 async function readProjectVision($: $): Promise<Vision | undefined> {
+  return (await readProjectSource($)).vision
+}
+
+/** `readProjectVision`, and what became of the line that names the invariants file. */
+async function readProjectSource($: $): Promise<{ vision?: Vision; line?: NamedInvariants }> {
   const place = await projectRoot($)
-  if (place === undefined) return undefined
-  const { dir, root } = place
-  const own = await readNamedInvariants($, dir, root)
+  if (place === undefined) return {}
+  const own = await readNamedInvariants($, place.dir, place.root)
+
+  return { vision: await readProjectText($, place, own), line: own?.line }
+}
+
+/** The project's source as `readProjectVision` describes it; `own` is the file that the project names. */
+async function readProjectText(
+  $: $,
+  { dir, root }: { dir: string; root: string },
+  own: Awaited<ReturnType<typeof readNamedInvariants>>,
+): Promise<Vision | undefined> {
   let real = own?.real ?? (await realFileUnder($, `${dir}/${files.vision}`, root))
   let name = own?.real === undefined ? undefined : own.line.name
   let text = own?.text
@@ -730,9 +749,8 @@ async function runCommand($: $, args: string): Promise<string> {
 
   switch (verb.toLowerCase()) {
     case '': {
-      const vision = await readVision($)
+      const { vision, line } = await readSources($)
       const { record: held } = await load($, id)
-      const place = await projectRoot($)
 
       return statusText(
         held,
@@ -743,8 +761,8 @@ async function runCommand($: $, args: string): Promise<string> {
         vision?.text,
         vision?.personal?.path,
         // The pointer to init only where init can run.
-        vision !== undefined || place !== undefined,
-        place === undefined ? undefined : (await readNamedInvariants($, place.dir, place.root))?.line,
+        vision !== undefined || (await projectRoot($)) !== undefined,
+        line,
       )
     }
     case 'check':
