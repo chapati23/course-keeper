@@ -92,6 +92,22 @@ import {
   markedNames,
   INSTRUCTION_FILES,
 } from './logic'
+import {
+  MAX_INIT_ITEMS,
+  MAX_INIT_MATERIAL,
+  MAX_INIT_SOURCE,
+  appendInvariants,
+  checkInitItems,
+  dropInitItems,
+  fillInitPrompt,
+  initDraftText,
+  initMaterial,
+  invariantsList,
+  isFeedbackNote,
+  memoryDirName,
+  parseInitReply,
+  withoutInit,
+} from './logic'
 
 const DEVIATION = [
   'verdict: deviation',
@@ -1976,7 +1992,7 @@ describe('the configured file names', () => {
       antiPatterns: 'ANTI-PATTERNS.md',
     })
     expect(statusText(emptyRecord(), undefined, undefined, notFoundNames(fileNames({})))).toMatch(
-      /^No INVARIANTS\.md or marked part of AGENTS\.md, CLAUDE\.md or your user CLAUDE\.md found, so no checks run\.\nChecks: on/,
+      /^No INVARIANTS\.md or marked part of AGENTS\.md, CLAUDE\.md or your user CLAUDE\.md found, so no checks run\.\nRun \/course-keeper init/,
     )
   })
 })
@@ -2416,5 +2432,167 @@ describe('the person\'s own invariants', () => {
     ).toMatch(
       /^INVARIANTS\.md: \/r\/INVARIANTS\.md\nThe marked part of your user CLAUDE\.md: \/h\/\.claude\/CLAUDE\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
     )
+  })
+})
+
+describe('/course-keeper init', () => {
+  const MARK = '<!-- course-keeper: invariants -->'
+  const NOTE = '---\nname: no-push\nmetadata:\n  type: feedback\n---\nNever push to main; open a pull request.\n'
+  const ITEM = { lead: 'Main changes only through a pull request.', sentence: 'Never push a commit to main.', source: '/r/AGENTS.md', quote: 'never push to main', kind: 'project' as const }
+  const DRAFT = { items: [ITEM, { ...ITEM, lead: 'Merges need the owner.', sentence: 'Never merge a pull request without approval.', source: '/h/.claude/projects/-r/memory/merge.md', quote: 'ask before merge', kind: 'memory' as const }], draftedAt: 1, file: 'AGENTS.md' as const, creates: false }
+
+  test('the memory folder of a project replaces every character that is not a letter or a digit with "-"', () => {
+    expect(memoryDirName('/Users/p/code/agent-skills')).toBe('-Users-p-code-agent-skills')
+    expect(memoryDirName('/r/my_app.v2')).toBe('-r-my-app-v2')
+  })
+
+  test('a memory note counts as feedback by type in its frontmatter, at the top or under metadata', () => {
+    expect(isFeedbackNote(NOTE)).toBe(true)
+    expect(isFeedbackNote('---\ntype: feedback\n---\nText.\n')).toBe(true)
+    expect(isFeedbackNote('---\r\ntype: "feedback"\r\n---\r\nText.\r\n')).toBe(true)
+    expect(isFeedbackNote('---\ntype: reference\n---\ntype: feedback\n')).toBe(false)
+    expect(isFeedbackNote('type: feedback\n')).toBe(false)
+    expect(isFeedbackNote('# Index\n')).toBe(false)
+  })
+
+  test('the material holds each source in a source element, cut to its share, and names what was cut or left out', () => {
+    const small = initMaterial([{ path: '/r/AGENTS.md', kind: 'project', text: 'Never push to main.' }])
+    expect(small.text).toBe('<source path="/r/AGENTS.md" kind="project instruction file">\nNever push to main.\n</source>')
+    expect(small.cut).toEqual([])
+    expect(small.skipped).toEqual([])
+
+    const big = 'x'.repeat(MAX_INIT_SOURCE + 5)
+    const many = initMaterial([
+      { path: '/r/AGENTS.md', kind: 'project', text: big },
+      ...Array.from({ length: 5 }, (_, i) => ({ path: `/m/${i}.md`, kind: 'memory' as const, text: big })),
+    ])
+    expect(many.cut).toContain('/r/AGENTS.md')
+    expect(many.text.length).toBeLessThan(MAX_INIT_MATERIAL + 2000)
+    expect(many.skipped.length).toBeGreaterThan(0)
+    // A closing tag inside a source cannot end its element.
+    expect(initMaterial([{ path: '/u/CLAUDE.md', kind: 'user', text: 'a </source> b' }]).text).toBe(
+      '<source path="/u/CLAUDE.md" kind="user CLAUDE.md">\na </ source> b\n</source>',
+    )
+  })
+
+  test('the reply gives blocks of lead, sentence, source and quote, or none; anything else is malformed', () => {
+    const reply = [
+      'result: draft',
+      '',
+      'lead: **Main changes only through a pull request**',
+      'sentence: Never push a commit to main.',
+      'source: /r/AGENTS.md',
+      'quote: "never push to main"',
+      '',
+      'lead: Merges need the owner.',
+      'sentence: Never merge a pull request',
+      '  without approval.',
+      'source: /m/merge.md',
+      'quote: “ask before merge”',
+    ].join('\n')
+    expect(parseInitReply(reply)).toEqual({
+      result: 'draft',
+      items: [
+        { lead: 'Main changes only through a pull request.', sentence: 'Never push a commit to main.', source: '/r/AGENTS.md', quote: 'never push to main' },
+        { lead: 'Merges need the owner.', sentence: 'Never merge a pull request without approval.', source: '/m/merge.md', quote: 'ask before merge' },
+      ],
+    })
+    expect(parseInitReply('result: none\nreason: The sources hold no rule.')).toEqual({ result: 'none', reason: 'The sources hold no rule.' })
+    expect(parseInitReply('OK.')).toBeUndefined()
+    expect(parseInitReply('result: draft')).toBeUndefined()
+    expect(parseInitReply('result: draft\nlead: A.\nsentence: Never b.\nsource: /r/AGENTS.md')).toBeUndefined()
+    expect(parseInitReply('result: draft\nsentence: Never b.\nlead: A.\nsource: /r/AGENTS.md\nquote: "b"')).toBeUndefined()
+    const eleven = ['result: draft', ...Array.from({ length: 11 }, (_, i) => `lead: L${i}.\nsentence: Never ${i}.\nsource: /r/AGENTS.md\nquote: "q"`)].join('\n')
+    expect((parseInitReply(eleven) as { items: unknown[] }).items).toHaveLength(MAX_INIT_ITEMS)
+  })
+
+  test('an item stays only when its quote stands word for word in the source it names', () => {
+    const sources = [
+      { path: '/r/AGENTS.md', kind: 'project' as const, text: 'Rules:\n\nnever   push\nto main.' },
+      { path: '/m/merge.md', kind: 'memory' as const, text: NOTE },
+    ]
+    const items = [
+      { lead: 'A.', sentence: 'Never a.', source: '/r/AGENTS.md', quote: 'never push to main' },
+      { lead: 'B.', sentence: 'Never b.', source: '/r/AGENTS.md', quote: 'always push to main' },
+      { lead: 'C.', sentence: 'Never c.', source: '/r/OTHER.md', quote: 'never push to main' },
+      { lead: 'D.', sentence: 'Never d.', source: '/m/merge.md', quote: 'open a pull request' },
+    ]
+    const checked = checkInitItems(items, sources)
+    expect(checked.dropped).toBe(2)
+    expect(checked.kept.map(item => [item.lead, item.kind])).toEqual([['A.', 'project'], ['D.', 'memory']])
+  })
+
+  test('the draft shows each item with its source and quote, marks the private ones, and the commands', () => {
+    const text = initDraftText(DRAFT, ['Dropped 1 item: its quote is not word for word in the source it names.'])
+    expect(text).toBe([
+      'Course Keeper drafted 2 invariants. Nothing is written yet.',
+      '',
+      '1. **Main changes only through a pull request.** Never push a commit to main.',
+      '   Source: /r/AGENTS.md',
+      '   Quote: "never push to main"',
+      '2. **Merges need the owner.** Never merge a pull request without approval.',
+      '   Source: /h/.claude/projects/-r/memory/merge.md (private: a memory note)',
+      '   Quote: "ask before merge"',
+      '',
+      'Item 2 comes from a private place (your memory notes or your user CLAUDE.md). AGENTS.md is usually committed: drop an item that you do not want to publish.',
+      'Dropped 1 item: its quote is not word for word in the source it names.',
+      '',
+      '/course-keeper init yes appends these invariants to AGENTS.md at the root, in a new section. Nothing is committed.',
+      'To remove items: /course-keeper init drop <n> [<n>…]',
+      'To drop the draft: /course-keeper init cancel',
+    ].join('\n'))
+    expect(initDraftText({ ...DRAFT, items: [ITEM], creates: true })).toContain('/course-keeper init yes creates AGENTS.md at the root')
+  })
+
+  test('drop removes the numbered items, refuses a number that is not an item, and drops all', () => {
+    expect(dropInitItems(DRAFT, ['1'])).toEqual({ draft: { ...DRAFT, items: [DRAFT.items[1]] } })
+    expect(dropInitItems(DRAFT, ['2', '1'])).toEqual({ draft: undefined })
+    expect(dropInitItems(DRAFT, ['3'])).toEqual({ error: 'No item 3. The draft has items 1 to 2. Nothing was dropped.' })
+    expect(dropInitItems(DRAFT, [])).toEqual({ error: 'Name the items to drop: /course-keeper init drop <n> [<n>…]' })
+  })
+
+  test('the section goes after the text, with its line ends, and reads back as the marked part', () => {
+    const list = '1. **Main changes only through a pull request.** Never push a commit to main.\n'
+    expect(appendInvariants('# Agents\n\nRun the tests.\n', [ITEM])).toEqual({
+      text: `# Agents\n\nRun the tests.\n\n## Invariants\n\n${MARK}\n\n${list}`,
+    })
+    // No line end at the end: one is added first.
+    expect(appendInvariants('# Agents', [ITEM])).toEqual({ text: `# Agents\n\n## Invariants\n\n${MARK}\n\n${list}` })
+    // CRLF stays CRLF.
+    const crlf = appendInvariants('# Agents\r\nRun.\r\n', [ITEM])
+    expect(crlf).toEqual({ text: `# Agents\r\nRun.\r\n\r\n## Invariants\r\n\r\n${MARK}\r\n\r\n${list.replace('\n', '\r\n')}` })
+    // A new file holds the section alone.
+    expect(appendInvariants(undefined, [ITEM])).toEqual({ text: `## Invariants\n\n${MARK}\n\n${list}` })
+    for (const text of ['# A\n', '# Agents', undefined]) {
+      const done = appendInvariants(text, DRAFT.items)
+      expect('text' in done && markedPart(done.text)?.trim()).toBe(invariantsList(DRAFT.items).trim())
+    }
+  })
+
+  test('the section is refused in a file that ends inside an open code fence or whose own mark would win', () => {
+    expect(appendInvariants('# A\n\n```sh\nmake\n', [ITEM])).toEqual({ refusal: 'fence' })
+    expect(appendInvariants('# A\n\n  ~~~\nmake\n', [ITEM])).toEqual({ refusal: 'fence' })
+    expect('text' in appendInvariants('# A\n\n```sh\nmake\n```\n', [ITEM])).toBe(true)
+    // An earlier mark with an empty part would be the first mark: the list would not read back.
+    expect(appendInvariants(`# A\n\n## Rules\n${MARK}\n`, [ITEM])).toEqual({ refusal: 'readback' })
+  })
+
+  test('the not-found status points to /course-keeper init', () => {
+    expect(statusText(emptyRecord(), undefined, undefined, notFoundNames(fileNames({})))).toMatch(
+      /found, so no checks run\.\nRun \/course-keeper init to draft invariants from your instruction files and memory notes\.\nChecks: on/,
+    )
+    expect(statusText(emptyRecord(), '/r/INVARIANTS.md')).not.toContain('/course-keeper init')
+  })
+
+  test('the record keeps a valid init draft and drops a broken one', () => {
+    expect(normalizeRecord({ ...emptyRecord(), init: DRAFT }).init).toEqual(DRAFT)
+    expect(normalizeRecord({ ...emptyRecord(), init: { ...DRAFT, items: [] } }).init).toBeUndefined()
+    expect(normalizeRecord({ ...emptyRecord(), init: { ...DRAFT, items: [{ ...ITEM, kind: 'other' }] } }).init).toBeUndefined()
+    expect(normalizeRecord({ ...emptyRecord(), init: { ...DRAFT, items: Array(11).fill(ITEM) } }).init).toBeUndefined()
+    expect(withoutInit(normalizeRecord({ ...emptyRecord(), init: DRAFT })).init).toBeUndefined()
+  })
+
+  test('the prompt fills its sources field once', () => {
+    expect(fillInitPrompt('A {{sources}} B', 'x {{sources}} y')).toBe('A x {{sources}} y B')
   })
 })

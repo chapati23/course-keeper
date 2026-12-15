@@ -82,6 +82,34 @@ export type CourseKeeperDraft = {
   personCount: number
 }
 
+/** One draft invariant of `/course-keeper init`. */
+export type CourseKeeperInitItem = {
+  /** The bold lead: the rule as a short statement. */
+  lead: string
+  /** The sentence after the lead, which names the act to avoid. */
+  sentence: string
+  /** The path of the source file, as the material named it. */
+  source: string
+  /** Words of the source that state the rule; found word for word in it. */
+  quote: string
+  /**
+   * The kind of the source: the project's AGENTS.md or CLAUDE.md, a feedback
+   * memory note, or the person's user CLAUDE.md. The last two are private.
+   */
+  kind: 'project' | 'memory' | 'user'
+}
+
+/** The draft of `/course-keeper init`: at most 10 items. */
+export type CourseKeeperInitDraft = {
+  items: CourseKeeperInitItem[]
+  /** When the draft was made, in milliseconds since the epoch. */
+  draftedAt: number
+  /** The file that `init yes` would write when the draft was made. */
+  file: 'AGENTS.md' | 'CLAUDE.md'
+  /** True when that file did not exist then, so `init yes` would create it. */
+  creates: boolean
+}
+
 /** Everything Course Keeper keeps for one session. */
 export type CourseKeeperSession = {
   /** The record's shape version. */
@@ -127,6 +155,11 @@ export type CourseKeeperSession = {
    * none, and in a record written before it existed.
    */
   learn?: CourseKeeperDraft
+  /**
+   * The draft invariants that wait for `/course-keeper init yes`. Absent when
+   * there is none, and in a record written before it existed.
+   */
+  init?: CourseKeeperInitDraft
 }
 
 declare module 'claude-code' {

@@ -52,6 +52,14 @@ _Avoid_: correction, nudge, feedback
 A deviation that the person corrected in a session and that no alert flagged first.
 _Avoid_: miss, false negative, incident
 
+**Draft invariants**:
+The numbered list of at most 10 invariants that `/course-keeper init` drafts for a project without any, from its root `AGENTS.md` and `CLAUDE.md`, the person's user `CLAUDE.md` and its feedback memory notes. Course Keeper writes it to the root `AGENTS.md` or `CLAUDE.md` only after the person's `/course-keeper init yes`.
+_Avoid_: proposal, suggestion, template
+
+**Memory note**:
+A Markdown file that Claude Code saves for one project in its configuration directory. A note whose frontmatter has `type: feedback` records a correction of an agent.
+_Avoid_: memory, note file
+
 **Draft sentence**:
 One sentence that starts with "Never" and names the act of a catch, offered to the owners of the invariants. Course Keeper does not add it to the invariants.
 _Avoid_: rule, fix, patch

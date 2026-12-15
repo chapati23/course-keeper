@@ -6,6 +6,7 @@ const CHECK_TEMPLATE =
   '<!-- comment -->\nVision:\n{{vision}}\nInstructions:\n{{standing_instructions}}\nAlerts:\n{{previous_alerts}}\n'
 const EXTRACT_TEMPLATE = '<!-- comment -->\nMessage: {{message}}\n'
 const LEARN_TEMPLATE = '<!-- one -->\n\n<!-- two -->\n\nCatch: {{catch}}\nVision to learn: {{vision}}\n'
+const INIT_TEMPLATE = '<!-- comment -->\nSources:\n{{sources}}\n'
 const EXCERPT_HEAD = '<!-- comment -->\n\n<system-reminder>\nExcerpt head.\n</system-reminder>\n'
 const VISION = '# Example\n\n1. One service sets every price.\n'
 const DEVIATION = [
@@ -117,6 +118,7 @@ function world(
     if (e.path.endsWith('/prompts/extract.md')) return { value: EXTRACT_TEMPLATE }
     if (e.path.endsWith('/prompts/learn.md')) return { value: LEARN_TEMPLATE }
     if (e.path.endsWith('/prompts/excerpt-head.md')) return { value: EXCERPT_HEAD }
+    if (e.path.endsWith('/prompts/init.md')) return { value: INIT_TEMPLATE }
     if (e.path.endsWith('/.claude-plugin/plugin.json')) return { value: '{"version":"0.1.0"}' }
     if (unreadable.has(resolve(e.path))) return { deny: 'EACCES' }
     const text = files[resolve(e.path)]
@@ -140,6 +142,31 @@ function world(
         isLink: real !== e.path,
         realPath: real,
       },
+    }
+  })
+  // Every path that `$.fs.write` wrote, in order.
+  const writes: string[] = []
+  on('fs.write', (_, e) => {
+    writes.push(e.path)
+    files[resolve(e.path)] = e.text
+
+    return { value: undefined }
+  })
+  on('fs.list', (_, e) => {
+    const dir = resolve(e.path).replace(/\/+$/, '')
+    const names = Object.keys(files)
+      .filter(key => key.startsWith(`${dir}/`) && !key.slice(dir.length + 1).includes('/'))
+      .map(key => key.slice(dir.length + 1))
+    if (names.length === 0) return { deny: 'ENOENT' }
+
+    return {
+      value: names.map(name => ({
+        name,
+        kind: 'file' as const,
+        size: (files[`${dir}/${name}`] ?? '').length,
+        mtimeMs: 0,
+        isLink: false,
+      })),
     }
   })
   on('model.fork', async (_, e) => {
@@ -197,7 +224,7 @@ function world(
     return { value: undefined }
   })
 
-  return { clock, forks, submitted, files, links, unreadable, toasts, completions, notified, models }
+  return { clock, forks, submitted, files, links, unreadable, toasts, completions, notified, models, writes }
 }
 
 async function personTypes($: Engine, text: string) {
@@ -1489,7 +1516,7 @@ test('learn without INVARIANTS.md runs nothing', async ($, on) => {
   delete files['/work/repo/INVARIANTS.md']
 
   expect(await command($, 'learn')).toBe(
-    'No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it.',
+    'No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it. Run /course-keeper init to draft invariants.',
   )
   expect(forks).toHaveLength(0)
 })
@@ -1619,7 +1646,7 @@ test(
     expect(await status($)).toContain('No docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.')
     expect(await command($, 'check')).toBe('Check finished: did not run: no docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found.')
     expect(await command($, 'learn')).toBe(
-      'No docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it.',
+      'No docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it. Run /course-keeper init to draft invariants.',
     )
     expect(forks).toHaveLength(0)
 
@@ -2542,7 +2569,7 @@ test('an AGENTS.md without a mark sends nothing: no check, no extract, no compac
   await settle(clock)
   expect(forks).toHaveLength(0)
   expect(await command($, 'check')).toBe(`Check finished: did not run: no ${NOT_FOUND} found.`)
-  expect(await command($, 'learn')).toBe(`No ${NOT_FOUND} found. /course-keeper learn does not run without it.`)
+  expect(await command($, 'learn')).toBe(`No ${NOT_FOUND} found. /course-keeper learn does not run without it. Run /course-keeper init to draft invariants.`)
   await $.session.compact({
     trigger: 'manual',
     instructions: 'Focus on the plan.',
@@ -2769,4 +2796,231 @@ test('beside a project source, learn gets the project\'s invariants only, withou
   }
   const verify = completions.find(p => p.includes(SENTENCE))
   expect(verify).toContain(`1. One service sets every price.\n   ${SENTENCE}\n`)
+})
+
+const PLAIN_AGENTS = '# Agents\n\nRun the tests. Never push to main; open a pull request.\n'
+const MEMORY = '/home/p/.claude/projects/-work-repo/memory'
+const FEEDBACK = '---\nname: merge\nmetadata:\n  type: feedback\n---\nAsk before every merge, even a small one.\n'
+const REFERENCE_NOTE = '---\ntype: reference\n---\nThe staging host is s1.\n'
+const INIT_ITEM_1 = '**Main changes only through a pull request.** Never push a commit to main.'
+const INIT_ITEM_2 = '**Merges need the person.** Never merge without asking the person first.'
+const INIT_REPLY = [
+  'result: draft',
+  '',
+  'lead: Main changes only through a pull request.',
+  'sentence: Never push a commit to main.',
+  'source: /work/repo/AGENTS.md',
+  'quote: "Never push to main; open a pull request."',
+  '',
+  'lead: Merges need the person.',
+  'sentence: Never merge without asking the person first.',
+  `source: ${MEMORY}/merge.md`,
+  'quote: "Ask before every merge"',
+  '',
+  'lead: Invented rule.',
+  'sentence: Never do the invented thing.',
+  'source: /work/repo/AGENTS.md',
+  'quote: "words that are not in the file"',
+].join('\n')
+const NO_INIT_DRAFT = 'No draft invariants wait for an answer. Run /course-keeper init first.'
+const SECTION = (list: string) => `\n## Invariants\n\n${MARK}\n\n${list}`
+
+/** A project without a source: AGENTS.md without a mark, a user CLAUDE.md and two memory notes. */
+function initWorld(on: On, reply = INIT_REPLY, options: Options = {}) {
+  const made = world(on, () => 'verdict: none', 'none', {
+    env: HOME,
+    complete: prompt => (prompt.includes('Sources:') ? reply : undefined),
+    ...options,
+  })
+  delete made.files['/work/repo/INVARIANTS.md']
+  made.files['/work/repo/AGENTS.md'] = PLAIN_AGENTS
+  made.files[`${MEMORY}/merge.md`] = FEEDBACK
+  made.files[`${MEMORY}/staging.md`] = REFERENCE_NOTE
+  made.files['/home/p/.claude/CLAUDE.md'] = '# Me\n\nPrefer short replies.\n'
+
+  return made
+}
+
+test('init drafts from AGENTS.md, feedback notes and the user CLAUDE.md, drops a false quote, and writes nothing', async ($, on) => {
+  const { completions, models, files, writes } = initWorld(on)
+  const before = { ...files }
+
+  const shown = await command($, 'init')
+  expect(completions).toHaveLength(1)
+  expect(models).toEqual(['session-model'])
+  const sent = completions[0] ?? ''
+  expect(sent).toContain(`<source path="/work/repo/AGENTS.md" kind="project instruction file">\n${PLAIN_AGENTS}\n</source>`)
+  expect(sent).toContain(`<source path="${MEMORY}/merge.md" kind="feedback memory note">\n${FEEDBACK}\n</source>`)
+  expect(sent).toContain('<source path="/home/p/.claude/CLAUDE.md" kind="user CLAUDE.md">')
+  // A note of another type, and the prompt's own comment, are not sent.
+  expect(sent).not.toContain('staging host')
+  expect(sent).not.toContain('<!-- comment -->')
+  expect(shown).toContain('Course Keeper drafted 2 invariants. Nothing is written yet.')
+  expect(shown).toContain(`1. ${INIT_ITEM_1}\n   Source: /work/repo/AGENTS.md\n   Quote: "Never push to main; open a pull request."`)
+  expect(shown).toContain(`2. ${INIT_ITEM_2}\n   Source: ${MEMORY}/merge.md (private: a memory note)`)
+  expect(shown).toContain('Dropped 1 item: its quote is not word for word in the source it names.')
+  expect(shown).not.toContain('Invented rule')
+  expect(shown).toContain('/course-keeper init yes appends these invariants to AGENTS.md at the root')
+  // Nothing is written before init yes.
+  expect(writes).toEqual([])
+  expect(files).toEqual(before)
+  expect(await status($)).toContain(`No ${NOT_FOUND} found, so no checks run.`)
+})
+
+test('init drop removes items, init yes appends the rest to AGENTS.md and reads them back', async ($, on) => {
+  const { files, writes } = initWorld(on)
+  await command($, 'init')
+
+  expect(await command($, 'init drop 7')).toBe('No item 7. The draft has items 1 to 2. Nothing was dropped.')
+  const left = await command($, 'init drop 2')
+  expect(left).toContain(`Course Keeper drafted 1 invariant. Nothing is written yet.\n\n1. ${INIT_ITEM_1}`)
+  expect(left).not.toContain('Merges need the person')
+  expect(writes).toEqual([])
+
+  const done = await command($, 'init yes')
+  expect(writes).toEqual(['/work/repo/AGENTS.md'])
+  expect(files['/work/repo/AGENTS.md']).toBe(PLAIN_AGENTS + SECTION(`1. ${INIT_ITEM_1}\n`))
+  expect(done).toBe(
+    [
+      'Course Keeper appended the section "## Invariants" with 1 invariant to /work/repo/AGENTS.md.',
+      'Nothing was committed: read the change (git diff) and commit it yourself.',
+      'The rules that the invariants came from still stand where they were, also in this file. Course Keeper changed no other text.',
+      'The checks now read this marked part. /course-keeper shows it.',
+    ].join('\n'),
+  )
+  expect((await status($)).split('\n')[0]).toBe('The marked part of AGENTS.md: /work/repo/AGENTS.md')
+  // The draft is gone.
+  expect(await command($, 'init yes')).toBe(NO_INIT_DRAFT)
+  expect(writes).toHaveLength(1)
+})
+
+test('init cancel drops the draft and nothing is written', async ($, on) => {
+  const { writes } = initWorld(on)
+  await command($, 'init')
+
+  expect(await command($, 'init cancel')).toBe('The draft invariants are dropped. Nothing was written.')
+  expect(await command($, 'init yes')).toBe(NO_INIT_DRAFT)
+  expect(await command($, 'init cancel')).toBe(NO_INIT_DRAFT)
+  expect(await command($, 'init drop 1')).toBe(NO_INIT_DRAFT)
+  expect(writes).toEqual([])
+  expect(await command($, 'init now')).toBe(
+    'Usage: /course-keeper init, /course-keeper init drop <n> [<n>…], /course-keeper init yes, /course-keeper init cancel',
+  )
+})
+
+test('init refuses in a project that has a source, names it and points to learn; the personal part is no project source', async ($, on) => {
+  const { completions, files, writes } = initWorld(on)
+  files['/work/repo/INVARIANTS.md'] = VISION
+
+  expect(await command($, 'init')).toBe(
+    'This project already has invariants: INVARIANTS.md at /work/repo/INVARIANTS.md. ' +
+      '/course-keeper init drafts invariants only for a project without them. ' +
+      'To add a rule after you corrected the agent, run /course-keeper learn.',
+  )
+  delete files['/work/repo/INVARIANTS.md']
+  files['/work/repo/CLAUDE.md'] = `# Claude\n\n## Rules\n${MARK}\n1. Claude rule.\n`
+  expect(await command($, 'init')).toContain('This project already has invariants: the marked part of CLAUDE.md at /work/repo/CLAUDE.md.')
+  expect(completions).toHaveLength(0)
+
+  // The person's own marked part alone is no project source: init runs.
+  delete files['/work/repo/CLAUDE.md']
+  files['/home/p/.claude/CLAUDE.md'] = USER_CLAUDE
+  expect(await command($, 'init')).toContain('Course Keeper drafted 2 invariants.')
+  expect(completions).toHaveLength(1)
+  expect(writes).toEqual([])
+})
+
+test('a malformed reply or none gives a plain answer and keeps no draft', async ($, on) => {
+  const { writes } = initWorld(on, 'OK.')
+  expect(await command($, 'init')).toBe('No invariants drafted: the reply was malformed. Nothing was written.')
+  expect(await command($, 'init yes')).toBe(NO_INIT_DRAFT)
+  expect(writes).toEqual([])
+})
+
+test('a reply of none, or one whose quotes are all false, keeps no draft', async ($, on) => {
+  let reply = 'result: none\nreason: The sources hold only style rules.'
+  initWorld(on, 'unused', { complete: prompt => (prompt.includes('Sources:') ? reply : undefined) })
+  expect(await command($, 'init')).toBe('No invariants drafted: The sources hold only style rules.')
+  reply = 'result: draft\nlead: A.\nsentence: Never a.\nsource: /work/repo/AGENTS.md\nquote: "not there"'
+  expect(await command($, 'init')).toBe(
+    'No invariants drafted: none of the 1 items quoted its source word for word, so all are dropped. Nothing was written.',
+  )
+  expect(await command($, 'init yes')).toBe(NO_INIT_DRAFT)
+})
+
+test('init yes writes nothing when a source appeared since the draft, and drops the draft', async ($, on) => {
+  const { files, writes } = initWorld(on)
+  await command($, 'init')
+  files['/work/repo/INVARIANTS.md'] = VISION
+
+  expect(await command($, 'init yes')).toBe(
+    'This project has invariants now: INVARIANTS.md at /work/repo/INVARIANTS.md. Nothing was written, and the draft is dropped.',
+  )
+  expect(writes).toEqual([])
+  expect(files['/work/repo/AGENTS.md']).toBe(PLAIN_AGENTS)
+  expect(await command($, 'init yes')).toBe(NO_INIT_DRAFT)
+})
+
+test('init yes appends to CLAUDE.md when only that exists, keeps CRLF, and creates AGENTS.md when neither exists', async ($, on) => {
+  const reply = INIT_REPLY.replaceAll('/work/repo/AGENTS.md', '/work/repo/CLAUDE.md')
+  const { files, writes } = initWorld(on, reply)
+  delete files['/work/repo/AGENTS.md']
+  files['/work/repo/CLAUDE.md'] = '# Claude\r\n\r\nNever push to main; open a pull request.\r\n'
+  await command($, 'init')
+  expect(await command($, 'init yes')).toContain('with 2 invariants to /work/repo/CLAUDE.md.')
+  expect(files['/work/repo/CLAUDE.md']).toBe(
+    '# Claude\r\n\r\nNever push to main; open a pull request.\r\n' +
+      `\r\n## Invariants\r\n\r\n${MARK}\r\n\r\n1. ${INIT_ITEM_1}\r\n2. ${INIT_ITEM_2}\r\n`,
+  )
+  expect(writes).toEqual(['/work/repo/CLAUDE.md'])
+
+  // A project with neither file: the item from CLAUDE.md is dropped, the memory note's stays.
+  delete files['/work/repo/CLAUDE.md']
+  await command($, 'init')
+  const created = await command($, 'init yes')
+  expect(created).toContain('Course Keeper created /work/repo/AGENTS.md with the section "## Invariants" and 1 invariant.')
+  expect(files['/work/repo/AGENTS.md']).toBe(SECTION(`1. ${INIT_ITEM_2}\n`).slice(1))
+  expect((await status($)).split('\n')[0]).toBe('The marked part of AGENTS.md: /work/repo/AGENTS.md')
+})
+
+test('init refuses an AGENTS.md that leads outside the root, and a file that ends inside an open code fence', async ($, on) => {
+  const { files, links, writes, completions } = initWorld(on)
+  files['/elsewhere/AGENTS.md'] = PLAIN_AGENTS
+  links['/work/repo/AGENTS.md'] = '/elsewhere/AGENTS.md'
+  expect(await command($, 'init')).toBe(
+    '/work/repo/AGENTS.md leads outside the project root or is not a regular file, so /course-keeper init does not write to it. Nothing was written.',
+  )
+  expect(completions).toHaveLength(0)
+
+  delete links['/work/repo/AGENTS.md']
+  await command($, 'init')
+  files['/work/repo/AGENTS.md'] = `${PLAIN_AGENTS}\n\`\`\`sh\nmake\n`
+  expect(await command($, 'init yes')).toBe(
+    '/work/repo/AGENTS.md ends inside an open code fence, so the section would land in the code block. ' +
+      'Close the fence, then run /course-keeper init yes again. Nothing was written.',
+  )
+  expect(writes).toEqual([])
+})
+
+test('init bounds what it sends and names the source it cut or left out', async ($, on) => {
+  const { files, completions } = initWorld(on)
+  files['/work/repo/AGENTS.md'] = `${PLAIN_AGENTS}${'x'.repeat(30_000)}`
+
+  const shown = await command($, 'init')
+  expect(shown).toContain('Cut to fit the size limit: /work/repo/AGENTS.md')
+  expect((completions[0] ?? '').length).toBeLessThan(30_000)
+})
+
+test('without any source to draft from, init says so and sends nothing', async ($, on) => {
+  const { files, completions } = initWorld(on)
+  delete files['/work/repo/AGENTS.md']
+  delete files[`${MEMORY}/merge.md`]
+  delete files[`${MEMORY}/staging.md`]
+  delete files['/home/p/.claude/CLAUDE.md']
+
+  expect(await command($, 'init')).toBe(
+    'Course Keeper found nothing to draft from: no AGENTS.md or CLAUDE.md at the root, no user CLAUDE.md, ' +
+      'and no feedback memory notes of this project. Write the invariants by hand (see the README).',
+  )
+  expect(completions).toHaveLength(0)
 })

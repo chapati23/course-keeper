@@ -1,6 +1,6 @@
 # Where the invariants come from
 
-Course Keeper checks a session against invariants that it reads from one of three places: `INVARIANTS.md` at the project root, or else the marked part of the project's `AGENTS.md` (then `CLAUDE.md`), and the marked part of the person's own `CLAUDE.md` in the Claude Code configuration directory. A marked part is the text after the line `<!-- course-keeper: invariants -->` up to the next heading of the same or a higher level. The person's part counts in every project. Without any source, Course Keeper does nothing.
+Course Keeper checks a session against invariants that it reads from one of three places: `INVARIANTS.md` at the project root, or else the marked part of the project's `AGENTS.md` (then `CLAUDE.md`), and the marked part of the person's own `CLAUDE.md` in the Claude Code configuration directory. A marked part is the text after the line `<!-- course-keeper: invariants -->` up to the next heading of the same or a higher level. The person's part counts in every project. Without any source, Course Keeper does nothing on its own; only `/course-keeper init` ([Draft the first invariants](init.md)) sends a request.
 
 ## Sub-features
 

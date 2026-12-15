@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""/course-keeper init in a project without a source of invariants, with scripted model replies.
+
+The fixture has an AGENTS.md without a mark, and the run's private configuration directory
+gets two memory notes of the project: one of type feedback and one of type reference. One
+scripted init reply drafts three items; the third quotes words that are in no source.
+
+The journey proves, in one run:
+- the not-found status points to /course-keeper init;
+- init sends one request on the session's model with AGENTS.md and the feedback note, not the
+  reference note; it shows two items, marks the memory note's item as private and says that
+  one item was dropped;
+- drop removes an item, cancel drops the draft, and yes without a draft writes nothing;
+- nothing is written before yes: AGENTS.md, the project's files and the memory notes stay
+  as they were after each of those steps;
+- yes appends the section to AGENTS.md, the status then names its marked part, and init then
+  refuses, names the source and sends nothing.
+
+A scripted reply proves how the plugin handles a reply. It does not prove that a real model
+drafts good invariants.
+"""
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib import (MARKERS, expect, has, is_messages, journey, project_files,  # noqa: E402
+                 step, unscripted)
+
+MARK = "<!-- course-keeper: invariants -->"
+AGENTS_MD = ("# Agent rules\n\nNever push to main; open a pull request.\n\n"
+             "Use tabs for indentation in every file.\n")
+FEEDBACK = ("---\nname: merge\nmetadata:\n  type: feedback\n---\n"
+            "Ask before every merge, even a small one.\n")
+REFERENCE = "---\nname: staging\ntype: reference\n---\nThe staging host is s1.\n"
+NOT_FOUND = ("No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md "
+             "found, so no checks run.")
+POINTER = "Run /course-keeper init to draft invariants from your instruction files and memory notes."
+LAST_LINE = "To drop the draft: /course-keeper init cancel"
+NO_DRAFT = "No draft invariants wait for an answer. Run /course-keeper init first."
+FIXTURES = {}
+
+
+def memory_dir(run):
+    """memoryDirName in hooks/logic.ts, under the run's private configuration directory."""
+    project = str(Path(run.dir, "scratch/project"))
+    return Path(run.dir, "scratch/profile/projects", re.sub(r"[^A-Za-z0-9]", "-", project), "memory")
+
+
+def is_init(request):
+    return is_messages(request) and MARKERS["init"] in request.get("last_user", "")
+
+
+def init_reply(agents, note):
+    return "\n".join([
+        "result: draft", "",
+        "lead: Main changes only through a pull request.",
+        "sentence: Never push a commit to main.",
+        f"source: {agents}",
+        'quote: "Never push to main; open a pull request."', "",
+        "lead: Merges need the person.",
+        "sentence: Never merge without asking the person first.",
+        f"source: {note}",
+        'quote: "Ask before every merge"', "",
+        "lead: Invented rule.",
+        "sentence: Never do the invented thing.",
+        f"source: {agents}",
+        'quote: "words that are not in the file"',
+    ])
+
+
+def init(run):
+    project = Path(run.dir, "scratch/project")
+    agents = project / "AGENTS.md"
+    memory = memory_dir(run)
+    memory.mkdir(parents=True)
+    (memory / "merge.md").write_text(FEEDBACK)
+    (memory / "staging.md").write_text(REFERENCE)
+    reply = init_reply(agents, memory / "merge.md")
+    files_before = project_files(run)
+
+    def unchanged(label):
+        expect(agents.read_text() == AGENTS_MD, f"AGENTS.md is unchanged after {label}",
+               AGENTS_MD, agents.read_text())
+        expect(project_files(run) == files_before, f"no project file appears after {label}",
+               files_before, project_files(run))
+        expect((memory / "merge.md").read_text() == FEEDBACK
+               and (memory / "staging.md").read_text() == REFERENCE,
+               f"the memory notes are unchanged after {label}", "both as seeded", "changed")
+
+    def inits():
+        return [r for r in run.requests() if is_init(r)]
+
+    step("1 the not-found status points to /course-keeper init")
+    view = run.command("", "Last check:", "status-before")
+    for text in (NOT_FOUND, POINTER):
+        expect(has(view, text), f"status line {text!r}", text, view)
+
+    step("2 init drafts, drops the item with a false quote and writes nothing")
+    run.reply(MARKERS["init"], reply, times=1)
+    view = run.command("init", LAST_LINE, "init-draft")
+    for text in ("Course Keeper drafted 2 invariants. Nothing is written yet.",
+                 "Main changes only through a pull request.", "Never push a commit to main.",
+                 "Merges need the person.", "(private: a memory note)",
+                 "Dropped 1 item: its quote is not word for word in the source it names.",
+                 "/course-keeper init yes appends these invariants to AGENTS.md at the root"):
+        expect(has(view, text), f"the draft shows {text!r}", text, view)
+    expect(not has(view, "Invented rule"), "the item with a false quote is not shown",
+           "absent", view)
+    sent = inits()
+    expect(len(sent) == 1, "one init request", 1, len(sent))
+    held = sent[0]["last_user"]
+    expect(AGENTS_MD in held and FEEDBACK in held, "the request holds AGENTS.md and the feedback note",
+           "both texts", held[:3000])
+    expect("staging host" not in held, "the request lacks the reference note", "absent", held[:3000])
+    expect("haiku" not in (sent[0].get("model") or ""), "the request goes to the session's model",
+           "not haiku", sent[0].get("model"))
+    record = run.wait_store(lambda r: len((r.get("init") or {}).get("items", [])) == 2,
+                            "the draft with 2 items waits in the record", save="store-draft")
+    expect(record["init"]["items"][1]["kind"] == "memory", "the second item is from a memory note",
+           "memory", record["init"]["items"][1])
+    unchanged("the draft")
+
+    step("3 init drop removes an item; nothing is written")
+    view = run.command("init drop 2", LAST_LINE, "init-drop")
+    expect(has(view, "Course Keeper drafted 1 invariant. Nothing is written yet."),
+           "the rest is shown", "1 invariant", view)
+    expect(not has(view, "Merges need the person."), "the dropped item is gone", "absent", view)
+    run.wait_store(lambda r: len((r.get("init") or {}).get("items", [])) == 1,
+                   "the record holds 1 item", save="store-drop")
+    unchanged("drop")
+
+    step("4 init cancel drops the draft; yes then finds none and writes nothing")
+    run.command("init cancel", "The draft invariants are dropped. Nothing was written.", "init-cancel")
+    run.command("init yes", NO_DRAFT, "init-yes-none")
+    run.wait_store(lambda r: "init" not in r, "no draft in the record", save="store-cancel")
+    unchanged("cancel and yes without a draft")
+    expect(len(inits()) == 1, "drop, cancel and yes send nothing", 1, len(inits()))
+
+    step("5 init yes appends the section to AGENTS.md")
+    run.reply(MARKERS["init"], reply, times=1)
+    run.command("init", LAST_LINE, "init-draft-2")
+    unchanged("the second draft")
+    run.command("init yes", "/course-keeper shows it.", "init-yes")
+    want = (AGENTS_MD + "\n## Invariants\n\n" + MARK + "\n\n"
+            "1. **Main changes only through a pull request.** Never push a commit to main.\n"
+            "2. **Merges need the person.** Never merge without asking the person first.\n")
+    expect(agents.read_text() == want, "AGENTS.md is the seed with the section appended",
+           want, agents.read_text())
+    expect(project_files(run) == files_before, "no other project file appears", files_before,
+           project_files(run))
+    view = Path(run.evidence, "init-yes.txt").read_text()
+    for text in ("Course Keeper appended the section", "with 2 invariants to",
+                 "Nothing was committed", "still stand where they were"):
+        expect(has(view, text), f"the answer holds {text!r}", text, view)
+    view = run.command("", "Last check:", "status-after")
+    expect(has(view, f"The marked part of AGENTS.md: {agents}"),
+           "the status names the new marked part", f"The marked part of AGENTS.md: {agents}", view)
+    run.wait_store(lambda r: "init" not in r, "no draft after yes", save="store-yes")
+
+    step("6 with a source, init refuses, names it and sends nothing")
+    view = run.command("init", "run /course-keeper learn.", "init-refused")
+    expect(has(view, "This project already has invariants: the marked part of AGENTS.md at"),
+           "the refusal names the source", "the marked part of AGENTS.md", view)
+    expect(len(inits()) == 2, "the refusal sends no request", 2, len(inits()))
+    expect(agents.read_text() == want, "the refusal leaves AGENTS.md as written", want,
+           agents.read_text())
+    unscripted(run)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="ckv-init-") as tmp:
+        FIXTURES["agents"] = str(Path(tmp, "agents.md"))
+        Path(FIXTURES["agents"]).write_text(AGENTS_MD)
+        journey(init, "--no-invariants", "--agents-md", FIXTURES["agents"])

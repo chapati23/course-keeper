@@ -77,7 +77,23 @@ import {
   withoutDraft,
   withoutLeadingReminders,
 } from './logic'
-import type { EarlierTest, ExcerptResult, FileNames, NamedInVision, Turn } from './logic'
+import {
+  MAX_INIT_NOTES,
+  MAX_INIT_NOTE_BYTES,
+  appendInvariants,
+  checkInitItems,
+  dropInitItems,
+  fillInitPrompt,
+  initDraftText,
+  initMaterial,
+  invariantsList,
+  invariantsWord,
+  isFeedbackNote,
+  memoryDirName,
+  parseInitReply,
+  withoutInit,
+} from './logic'
+import type { EarlierTest, ExcerptResult, FileNames, InitSource, NamedInVision, Turn } from './logic'
 
 type $ = EngineInterface
 
@@ -87,7 +103,8 @@ const MAX_STORED_SESSIONS = 20
 const USAGE =
   'Usage: /course-keeper, /course-keeper check, /course-keeper forget <n>, ' +
   '/course-keeper off, /course-keeper on, ' +
-  '/course-keeper learn [yes | cancel | <what the agent did wrong>]'
+  '/course-keeper learn [yes | cancel | <what the agent did wrong>], ' +
+  '/course-keeper init [drop <n> [<n>…] | yes | cancel]'
 
 // The main loop's latest turns as the hooks heard them. Module variables: a
 // hot reload clears them, and a check then runs without the final answer and
@@ -222,7 +239,7 @@ async function change(
 
 async function readPrompt(
   $: $,
-  name: 'check' | 'extract' | 'learn' | 'excerpt-head',
+  name: 'check' | 'extract' | 'learn' | 'excerpt-head' | 'init',
 ): Promise<string> {
   return stripLeadingComments(await $.fs.read(`${$.plugin.root}/prompts/${name}.md`))
 }
@@ -253,7 +270,8 @@ type Vision = {
  * vision is that part as it is, numbers kept, with no anti-patterns file and
  * no directive, and `names` name it (`personalNames`). So the personal part
  * alone turns the checks on also when `repo()` fails and there is no project
- * source. Undefined when neither exists: then Course Keeper sends nothing.
+ * source. Undefined when neither exists: then Course Keeper sends nothing on
+ * its own; only `/course-keeper init`, which the person runs, sends a request.
  */
 async function readVision($: $): Promise<Vision | undefined> {
   const [project, personal] = await Promise.all([readProjectVision($), readPersonalPart($)])
@@ -289,15 +307,9 @@ async function readVision($: $): Promise<Vision | undefined> {
  * directive is the first line of the part that is not empty.
  */
 async function readProjectVision($: $): Promise<Vision | undefined> {
-  let repo: SessionRepo | null
-  try {
-    repo = await $.session.repo()
-  } catch {
-    return undefined
-  }
-  const dir = (repo === null ? await $.session.root() : repo.root).replace(/\/+$/, '')
-  const root = await realPath($, dir === '' ? '/' : dir)
-  if (root === undefined) return undefined
+  const place = await projectRoot($)
+  if (place === undefined) return undefined
+  const { dir, root } = place
   let real = await realFileUnder($, `${dir}/${files.vision}`, root)
   let name: string | undefined
   let text: string | undefined
@@ -348,6 +360,25 @@ async function readProjectVision($: $): Promise<Vision | undefined> {
 }
 
 /**
+ * The root where the project's sources are looked for: `dir` as the session
+ * names it (the repository's main working tree, or the project root outside a
+ * repository) without a trailing slash, and `root`, its real path. Undefined
+ * when `repo()` fails or the real path cannot be told.
+ */
+async function projectRoot($: $): Promise<{ dir: string; root: string } | undefined> {
+  let repo: SessionRepo | null
+  try {
+    repo = await $.session.repo()
+  } catch {
+    return undefined
+  }
+  const dir = (repo === null ? await $.session.root() : repo.root).replace(/\/+$/, '')
+  const root = await realPath($, dir === '' ? '/' : dir)
+
+  return root === undefined ? undefined : { dir, root }
+}
+
+/**
  * The first instruction file at `dir` that passes `realFileUnder`, can be
  * read and has a marked part: its name, real path and the part.
  */
@@ -383,20 +414,9 @@ async function readMarkedPart(
  * check's copy of the session holds it already.
  */
 async function readPersonalPart($: $): Promise<{ path: string; text: string } | undefined> {
-  let dir: string
-  try {
-    const config = await $.env.get('CLAUDE_CONFIG_DIR')
-    if (config !== undefined && config !== '') {
-      dir = config
-    } else {
-      const home = await $.env.get('HOME')
-      if (home === undefined || home === '') return undefined
-      dir = `${home.replace(/\/+$/, '')}/.claude`
-    }
-  } catch {
-    return undefined
-  }
-  const path = `${dir.replace(/\/+$/, '')}/CLAUDE.md`
+  const dir = await configDir($)
+  if (dir === undefined) return undefined
+  const path = `${dir}/CLAUDE.md`
   try {
     const stat = await $.fs.stat(path, { resolve: true })
     if (stat.kind !== 'file' || stat.realPath === undefined) return undefined
@@ -405,6 +425,23 @@ async function readPersonalPart($: $): Promise<{ path: string; text: string } | 
     return text === undefined ? undefined : { path, text }
   } catch {
     // Missing or unreadable.
+    return undefined
+  }
+}
+
+/**
+ * The Claude Code configuration directory without a trailing slash:
+ * CLAUDE_CONFIG_DIR when it is set and not empty, else HOME/.claude.
+ * Undefined when neither can be read.
+ */
+async function configDir($: $): Promise<string | undefined> {
+  try {
+    const config = await $.env.get('CLAUDE_CONFIG_DIR')
+    if (config !== undefined && config !== '') return config.replace(/\/+$/, '')
+    const home = await $.env.get('HOME')
+
+    return home === undefined || home === '' ? undefined : `${home.replace(/\/+$/, '')}/.claude`
+  } catch {
     return undefined
   }
 }
@@ -679,6 +716,10 @@ async function runCommand($: $, args: string): Promise<string> {
       return learn($, args.trim().slice(verb.length).trim()).catch(
         () => 'Course Keeper could not finish the learn step.',
       )
+    case 'init':
+      return init($, rest).catch(
+        () => 'Course Keeper could not finish /course-keeper init: a prompt file, a read or a call failed.',
+      )
     case 'forget': {
       let removed: string | undefined
       await change($, id, r => {
@@ -744,7 +785,7 @@ async function learn($: $, words: string): Promise<string> {
 
   const vision = await readVision($)
   if (vision === undefined) {
-    return `No ${notFoundNames(files).vision} found. /course-keeper learn does not run without it.`
+    return `No ${notFoundNames(files).vision} found. /course-keeper learn does not run without it. Run /course-keeper init to draft invariants.`
   }
 
   // At most one learn step in flight per session, as for the check, with its
@@ -1015,6 +1056,296 @@ async function testDraft(
   )
 }
 
+const NO_INIT_DRAFT = 'No draft invariants wait for an answer. Run /course-keeper init first.'
+const INIT_USAGE =
+  'Usage: /course-keeper init, /course-keeper init drop <n> [<n>…], /course-keeper init yes, /course-keeper init cancel'
+const NO_ROOT = 'Course Keeper cannot tell the root of this project, so /course-keeper init does not run.'
+
+/**
+ * `/course-keeper init`: drafts at most 10 invariants for a project without a
+ * source of its own, from its root AGENTS.md and CLAUDE.md, the person's user
+ * CLAUDE.md and the project's feedback memory notes (`draftInvariants`).
+ * `drop <n>…` removes items, `yes` appends the rest to an instruction file
+ * (`writeInvariants`), `cancel` drops the draft. Only `yes` writes a file.
+ */
+async function init($: $, words: readonly string[]): Promise<string> {
+  const [verb = '', ...rest] = words
+  const id = await $.session.id()
+
+  switch (verb.toLowerCase()) {
+    case '':
+      return rest.length === 0 ? draftInvariants($, id) : INIT_USAGE
+    case 'cancel': {
+      let had = false
+      await change($, id, r => {
+        had = r.init !== undefined
+
+        return withoutInit(r)
+      })
+      await saving
+
+      return had ? 'The draft invariants are dropped. Nothing was written.' : NO_INIT_DRAFT
+    }
+    case 'drop': {
+      let said = NO_INIT_DRAFT
+      await change($, id, r => {
+        if (r.init === undefined) return r
+        const done = dropInitItems(r.init, rest)
+        if ('error' in done) {
+          said = done.error
+
+          return r
+        }
+        if (done.draft === undefined) {
+          said = 'Every draft invariant is dropped. Nothing was written.'
+
+          return withoutInit(r)
+        }
+        said = initDraftText(done.draft)
+
+        return { ...r, init: done.draft }
+      })
+      await saving
+
+      return said
+    }
+    case 'yes':
+      return rest.length === 0 ? writeInvariants($, id) : INIT_USAGE
+    default:
+      return INIT_USAGE
+  }
+}
+
+/** The answer when the project has a source of its own. */
+function hasSourceText(vision: Vision): string {
+  return (
+    `This project already has invariants: ${vision.names.vision} at ${vision.path}. ` +
+    '/course-keeper init drafts invariants only for a project without them. ' +
+    'To add a rule after you corrected the agent, run /course-keeper learn.'
+  )
+}
+
+/**
+ * The file that `init yes` writes: the root AGENTS.md when it exists, else
+ * the root CLAUDE.md, else a new AGENTS.md. A refusal when the first of them
+ * that exists is no regular file under the root once every link is
+ * followed, or when Course Keeper cannot tell whether it exists.
+ */
+async function initTarget(
+  $: $,
+  place: { dir: string; root: string },
+): Promise<{ name: 'AGENTS.md' | 'CLAUDE.md'; path: string; real?: string } | { refusal: string }> {
+  for (const name of INSTRUCTION_FILES) {
+    const path = `${place.dir}/${name}`
+    let stat
+    try {
+      stat = await $.fs.stat(path, { resolve: true })
+    } catch (error) {
+      if (/ENOENT/.test(String(error))) continue
+      stat = undefined
+    }
+    const real = stat?.realPath
+    if (stat?.kind === 'file' && real !== undefined && isUnderRoot(real, place.root)) return { name, path, real }
+
+    return {
+      refusal:
+        `${path} leads outside the project root or is not a regular file, ` +
+        'so /course-keeper init does not write to it. Nothing was written.',
+    }
+  }
+
+  return { name: 'AGENTS.md', path: `${place.dir}/AGENTS.md` }
+}
+
+/**
+ * What `/course-keeper init` drafts from, in this order: the root AGENTS.md
+ * and CLAUDE.md (each a regular file under the root), the feedback memory
+ * notes of the project (`<config>/projects/<memoryDirName(root)>/memory/*.md`,
+ * the first MAX_INIT_NOTES by name, each at most MAX_INIT_NOTE_BYTES), and the
+ * user CLAUDE.md. `notes` names each source that was left out.
+ */
+async function initSources(
+  $: $,
+  place: { dir: string; root: string },
+): Promise<{ sources: InitSource[]; notes: string[] }> {
+  const sources: InitSource[] = []
+  const notes: string[] = []
+  for (const name of INSTRUCTION_FILES) {
+    const path = `${place.dir}/${name}`
+    const real = await realFileUnder($, path, place.root)
+    if (real === undefined) continue
+    try {
+      sources.push({ path, kind: 'project', text: await $.fs.read(real) })
+    } catch {
+      notes.push(`Not read: ${path} could not be read.`)
+    }
+  }
+  const config = await configDir($)
+  if (config === undefined) return { sources, notes }
+  // Claude Code names the folder after the project path; the real path is
+  // tried too, in case the session names the root through a link.
+  for (const dir of new Set([place.dir, place.root])) {
+    const memory = `${config}/projects/${memoryDirName(dir)}/memory`
+    let entries
+    try {
+      entries = await $.fs.list(memory)
+    } catch {
+      continue
+    }
+    const named = entries
+      .filter(entry => entry.kind === 'file' && /\.md$/i.test(entry.name))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    if (named.length > MAX_INIT_NOTES) {
+      notes.push(`Not read: ${named.length - MAX_INIT_NOTES} memory notes after the first ${MAX_INIT_NOTES} by name in ${memory}.`)
+    }
+    for (const entry of named.slice(0, MAX_INIT_NOTES)) {
+      const path = `${memory}/${entry.name}`
+      if (entry.size > MAX_INIT_NOTE_BYTES) {
+        notes.push(`Not read: ${path} is larger than ${MAX_INIT_NOTE_BYTES / 1024} KB.`)
+        continue
+      }
+      try {
+        const text = await $.fs.read(path)
+        if (isFeedbackNote(text)) sources.push({ path, kind: 'memory', text })
+      } catch {
+        notes.push(`Not read: ${path} could not be read.`)
+      }
+    }
+    break
+  }
+  const user = `${config}/CLAUDE.md`
+  try {
+    const stat = await $.fs.stat(user, { resolve: true })
+    if (stat.kind === 'file' && stat.realPath !== undefined) {
+      sources.push({ path: user, kind: 'user', text: await $.fs.read(stat.realPath) })
+    }
+  } catch {
+    // No user CLAUDE.md, or an unreadable one.
+  }
+
+  return { sources, notes }
+}
+
+/** `/course-keeper init` without a word: one call on the session's model drafts the list. */
+async function draftInvariants($: $, id: string): Promise<string> {
+  const place = await projectRoot($)
+  if (place === undefined) return NO_ROOT
+  const existing = await readProjectVision($)
+  if (existing !== undefined) return hasSourceText(existing)
+  const target = await initTarget($, place)
+  if ('refusal' in target) return target.refusal
+  const found = await initSources($, place)
+  if (found.sources.length === 0) {
+    return (
+      'Course Keeper found nothing to draft from: no AGENTS.md or CLAUDE.md at the root, no user CLAUDE.md, ' +
+      'and no feedback memory notes of this project. Write the invariants by hand (see the README).'
+    )
+  }
+  const material = initMaterial(found.sources)
+  const notes = [
+    ...found.notes,
+    ...material.cut.map(path => `Cut to fit the size limit: ${path}`),
+    ...(material.skipped.length === 0
+      ? []
+      : [`Not sent, because the size limit was reached: ${material.skipped.join(', ')}`]),
+  ]
+  let model: string
+  try {
+    model = await $.session.model()
+  } catch {
+    return "No invariants drafted: Course Keeper could not read the session's model. Nothing was written."
+  }
+  const template = await readPrompt($, 'init')
+  const reply = await $.model.complete({ model, prompt: fillInitPrompt(template, material.text), maxTokens: 4000 })
+  if (!reply.isAnswered) return `No invariants drafted: the call ended with ${reply.reason}. Nothing was written.`
+  const parsed = parseInitReply(reply.text)
+  if (parsed === undefined) return 'No invariants drafted: the reply was malformed. Nothing was written.'
+  if (parsed.result === 'none') {
+    return [`No invariants drafted: ${parsed.reason || 'the reply gave no reason.'}`, ...notes].join('\n')
+  }
+  const checked = checkInitItems(parsed.items, found.sources)
+  if (checked.kept.length === 0) {
+    return (
+      `No invariants drafted: none of the ${checked.dropped} items quoted its source word for word, ` +
+      'so all are dropped. Nothing was written.'
+    )
+  }
+  const draft = {
+    items: checked.kept,
+    draftedAt: await $.clock.now(),
+    file: target.name,
+    creates: target.real === undefined,
+  }
+  await change($, id, r => ({ ...r, init: draft }))
+  await saving
+  const dropped =
+    checked.dropped === 0
+      ? []
+      : [
+          checked.dropped === 1
+            ? 'Dropped 1 item: its quote is not word for word in the source it names.'
+            : `Dropped ${checked.dropped} items: their quotes are not word for word in the sources they name.`,
+        ]
+
+  return initDraftText(draft, [...dropped, ...notes])
+}
+
+/**
+ * `/course-keeper init yes`: appends the draft to the target file
+ * (`appendInvariants`) after it checks again that the project has no source
+ * and reads the file again, then reads the marked part back as a check does.
+ */
+async function writeInvariants($: $, id: string): Promise<string> {
+  const draft = (await load($, id)).record.init
+  if (draft === undefined) return NO_INIT_DRAFT
+  const place = await projectRoot($)
+  if (place === undefined) return `${NO_ROOT} Nothing was written; the draft still waits.`
+  const dropDraft = async () => {
+    await change($, id, r => (r.init?.draftedAt === draft.draftedAt ? withoutInit(r) : r))
+    await saving
+  }
+  const existing = await readProjectVision($)
+  if (existing !== undefined) {
+    await dropDraft()
+
+    return `This project has invariants now: ${existing.names.vision} at ${existing.path}. Nothing was written, and the draft is dropped.`
+  }
+  const target = await initTarget($, place)
+  if ('refusal' in target) return target.refusal
+  const text = target.real === undefined ? undefined : await $.fs.read(target.real)
+  const next = appendInvariants(text, draft.items)
+  if ('refusal' in next) {
+    return next.refusal === 'fence'
+      ? `${target.path} ends inside an open code fence, so the section would land in the code block. ` +
+          'Close the fence, then run /course-keeper init yes again. Nothing was written.'
+      : `${target.path} already holds the line <!-- course-keeper: invariants --> with nothing after it, ` +
+          'so the new list would not be read. Remove that line, then run /course-keeper init yes again. Nothing was written.'
+  }
+  await $.fs.write(target.real ?? target.path, next.text)
+  await dropDraft()
+  const read = await readProjectVision($)
+  const isRead =
+    read !== undefined &&
+    read.path === target.path &&
+    read.text.replace(/\r\n/g, '\n').trim() === invariantsList(draft.items).trim()
+  const count = invariantsWord(draft.items.length)
+  if (!isRead) {
+    return (
+      `Course Keeper wrote the section "## Invariants" with ${count} to ${target.path}, ` +
+      'but reading the marked part back did not give the list. Check the file. Nothing was committed.'
+    )
+  }
+
+  return [
+    text === undefined
+      ? `Course Keeper created ${target.path} with the section "## Invariants" and ${count}.`
+      : `Course Keeper appended the section "## Invariants" with ${count} to ${target.path}.`,
+    'Nothing was committed: read the change (git diff) and commit it yourself.',
+    'The rules that the invariants came from still stand where they were, also in this file. Course Keeper changed no other text.',
+    'The checks now read this marked part. /course-keeper shows it.',
+  ].join('\n')
+}
+
 /** The plugin's version from its manifest, or undefined when it cannot be read. */
 async function pluginVersion($: $): Promise<string | undefined> {
   try {
@@ -1276,7 +1607,7 @@ export const register: Register = (on, options) => {
         description:
           'Course Keeper: show the invariants, standing instructions and alerts',
         argumentHint:
-          '[check | forget <n> | off | on | learn [yes | cancel | <what went wrong>]]',
+          '[check | forget <n> | off | on | learn [yes | cancel | <what went wrong>] | init [drop <n> | yes | cancel]]',
       })
     } catch {
       // Without the command, the band still shows alerts.
