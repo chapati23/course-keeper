@@ -975,7 +975,7 @@ export const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'] as const
  * tried, then the marked parts that were looked for.
  */
 export function notFoundNames(names: FileNames): FileNames {
-  const tried = [...visionCandidates(names), `marked part of ${INSTRUCTION_FILES.join(' or ')}`]
+  const tried = [...visionCandidates(names), `marked part of ${INSTRUCTION_FILES.join(', ')} or your user CLAUDE.md`]
 
   return { ...names, vision: `${tried.slice(0, -1).join(', ')} or ${tried[tried.length - 1]}` }
 }
@@ -983,6 +983,14 @@ export function notFoundNames(names: FileNames): FileNames {
 /** The names when the vision is the marked part of the instruction file `file`. */
 export function markedNames(names: FileNames, file: string): FileNames {
   return { ...names, vision: `the marked part of ${file}`, isMarked: true }
+}
+
+/**
+ * The names when the vision is the marked part of the person's own CLAUDE.md
+ * alone (in the Claude Code configuration directory).
+ */
+export function personalNames(names: FileNames): FileNames {
+  return { ...names, vision: 'the marked part of your user CLAUDE.md', isMarked: true }
 }
 
 /** The vision's name at the start of a sentence. */
@@ -1121,6 +1129,7 @@ export function statusText(
   names: FileNames = DEFAULT_FILE_NAMES,
   namedInVision?: NamedInVision,
   visionText?: string,
+  personalPath?: string,
 ): string {
   const named = ` (named in ${names.vision})`
   const unnumbered =
@@ -1151,6 +1160,7 @@ export function statusText(
     visionPath === undefined
       ? `${names.vision}: not found. No checks run without it.`
       : `${visionAtStart(names)}: ${visionPath}`,
+    ...(personalPath === undefined ? [] : [`${visionAtStart(personalNames(names))}: ${personalPath}`]),
     ...antiPatternsLines,
     `Checks: ${record.isOff ? 'off' : 'on'} for this session.`,
     '',
@@ -1896,6 +1906,47 @@ export function visionField(vision: string, antiPatterns: string | undefined): s
   if (antiPatterns === undefined || antiPatterns.trim() === '') return vision
 
   return `${vision.replace(/\s+$/, '')}\n\n${ANTI_PATTERNS_HEADING}\n${ANTI_PATTERNS_NOTE}\n\n${antiPatterns}`
+}
+
+/**
+ * The heading block above the person's own invariants when they join a
+ * project's vision in the `{{vision}}` field. Text that goes to the model.
+ */
+export const PERSONAL_HEADING =
+  "## The person's own invariants\n\n" +
+  "The invariants below are the person's own. They hold in every project, beside the project's invariants above. " +
+  'They have no numbers. Cite one as `invariant "<…>"` with its bold lead, or else its first sentence, copied word for word.'
+
+/**
+ * The text with the number of each outer list item replaced by `- `. The
+ * outer items are the numbered items (ITEM) with the least indent, as
+ * `invariantTitle` finds invariant n; lines inside a fenced code block are
+ * neither items nor changed, and they do not set the outer level.
+ */
+export function numbersAsBullets(text: string): string {
+  const lines = text.split('\n')
+  const fenced = fencedLines(lines)
+  const indent = (l: string): number => /^\s*/.exec(l)?.[0].length ?? 0
+  const items = lines.filter((l, i) => !fenced[i] && ITEM.test(l))
+  if (items.length === 0) return text
+  const outer = Math.min(...items.map(indent))
+
+  return lines
+    .map((l, i) => (!fenced[i] && ITEM.test(l) && indent(l) === outer ? l.replace(/^(\s*)\d+[.)]\s/, '$1- ') : l))
+    .join('\n')
+}
+
+/**
+ * The `{{vision}}` field of a project with the person's own invariants beside
+ * it: the project's field, a blank line, PERSONAL_HEADING, a blank line, then
+ * the personal part without its leading blank lines and with its outer
+ * numbers as bullets (`numbersAsBullets`), so that the model cites only the
+ * project's invariants by number. Without a personal part, the field unchanged.
+ */
+export function withPersonalPart(field: string, personal: string | undefined): string {
+  if (personal === undefined) return field
+
+  return `${field.replace(/\s+$/, '')}\n\n${PERSONAL_HEADING}\n\n${numbersAsBullets(personal.replace(/^(?:[ \t]*\r?\n)+/, ''))}`
 }
 
 const ANY_HEADING = /^#{1,6}(\s|$)/

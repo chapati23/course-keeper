@@ -17,6 +17,7 @@ import {
   NO_INSTRUCTIONS,
   NO_CATCH,
   OLD_VISION_FILE,
+  PERSONAL_HEADING,
   addAntiPattern,
   addDraftSentence,
   addInstructions,
@@ -85,6 +86,9 @@ import {
   retried,
   noteText,
   notFoundNames,
+  numbersAsBullets,
+  personalNames,
+  withPersonalPart,
   visionCandidates,
   markedPart,
   markedNames,
@@ -1974,15 +1978,15 @@ describe('the configured file names', () => {
 
   test('the names shown when nothing is found are every name that was tried', () => {
     expect(notFoundNames(fileNames({}))).toEqual({
-      vision: 'INVARIANTS.md, VISION.md or marked part of AGENTS.md or CLAUDE.md',
+      vision: 'INVARIANTS.md, VISION.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md',
       antiPatterns: 'ANTI-PATTERNS.md',
     })
     expect(notFoundNames(fileNames({ visionFile: 'docs/course.md' }))).toEqual({
-      vision: 'docs/course.md or marked part of AGENTS.md or CLAUDE.md',
+      vision: 'docs/course.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md',
       antiPatterns: 'ANTI-PATTERNS.md',
     })
     expect(statusText(emptyRecord(), undefined, undefined, notFoundNames(fileNames({})))).toMatch(
-      /^INVARIANTS\.md, VISION\.md or marked part of AGENTS\.md or CLAUDE\.md: not found\. No checks run without it\.\nChecks: on/,
+      /^INVARIANTS\.md, VISION\.md or marked part of AGENTS\.md, CLAUDE\.md or your user CLAUDE\.md: not found\. No checks run without it\.\nChecks: on/,
     )
   })
 })
@@ -2329,6 +2333,61 @@ describe('the marked part of an instruction file', () => {
     )
     expect(statusText(emptyRecord(), '/r/AGENTS.md', '/r/ANTI-PATTERNS.md', names, 'missing')).toContain(
       'ANTI-PATTERNS.md: not found or not readable (named in the marked part of AGENTS.md).',
+    )
+  })
+})
+
+describe('the person\'s own invariants', () => {
+  const HEADING =
+    "## The person's own invariants\n\n" +
+    "The invariants below are the person's own. They hold in every project, beside the project's invariants above. " +
+    'They have no numbers. Cite one as `invariant "<…>"` with its bold lead, or else its first sentence, copied word for word.'
+
+  test('the heading block is the one the eval measures, word for word', () => {
+    expect(PERSONAL_HEADING).toBe(HEADING)
+  })
+
+  test('the number of each outer item becomes a bullet; nested items and fenced lines stay', () => {
+    expect(numbersAsBullets('1. One.\n2) Two.\n10. Ten.\n')).toBe('- One.\n- Two.\n- Ten.\n')
+    expect(numbersAsBullets('1. One.\n   1. Step one.\n   2. Step two.\n2. Two.\n')).toBe(
+      '- One.\n   1. Step one.\n   2. Step two.\n- Two.\n',
+    )
+    // The outer level is the least indent of the items: here two spaces.
+    expect(numbersAsBullets('  1. One.\n    2. Inner.\n  3. Three.\n')).toBe('  - One.\n    2. Inner.\n  - Three.\n')
+    expect(numbersAsBullets('1. One.\n```\n2. Not an item.\n```\n3. Three.\n')).toBe(
+      '- One.\n```\n2. Not an item.\n```\n- Three.\n',
+    )
+    // A fenced line does not set the outer level.
+    expect(numbersAsBullets('~~~\n1. Code.\n~~~\n  1. One.\n')).toBe('~~~\n1. Code.\n~~~\n  - One.\n')
+    expect(numbersAsBullets('1. One.\r\n2. Two.\r\n')).toBe('- One.\r\n- Two.\r\n')
+    // Lines that are no numbered item stay as they are.
+    expect(numbersAsBullets('- One.\n1.5 is a number.\nText.\n')).toBe('- One.\n1.5 is a number.\nText.\n')
+    expect(numbersAsBullets('')).toBe('')
+  })
+
+  test('the field is the project field, the heading block, then the personal part as bullets', () => {
+    expect(withPersonalPart('# Example\n\n1. One service sets every price.\n', '\n1. **Never push to main.** Ask.\n2. Write tests.\n')).toBe(
+      `# Example\n\n1. One service sets every price.\n\n${HEADING}\n\n- **Never push to main.** Ask.\n- Write tests.\n`,
+    )
+    expect(withPersonalPart('1. One.\n', undefined)).toBe('1. One.\n')
+  })
+
+  test('the names of the personal part name it in the texts', () => {
+    expect(personalNames(fileNames({}))).toEqual({
+      vision: 'the marked part of your user CLAUDE.md',
+      antiPatterns: 'ANTI-PATTERNS.md',
+      isMarked: true,
+    })
+  })
+
+  test('the status shows the personal part alone, or as a second line beside the project source', () => {
+    expect(
+      statusText(emptyRecord(), '/h/.claude/CLAUDE.md', undefined, personalNames(fileNames({})), undefined, '1. One.\n'),
+    ).toMatch(/^The marked part of your user CLAUDE\.md: \/h\/\.claude\/CLAUDE\.md\nChecks: on/)
+    expect(
+      statusText(emptyRecord(), '/r/INVARIANTS.md', '/r/ANTI-PATTERNS.md', DEFAULT_FILE_NAMES, undefined, '1. One.\n', '/h/.claude/CLAUDE.md'),
+    ).toMatch(
+      /^INVARIANTS\.md: \/r\/INVARIANTS\.md\nThe marked part of your user CLAUDE\.md: \/h\/\.claude\/CLAUDE\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
     )
   })
 })

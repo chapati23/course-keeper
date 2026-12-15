@@ -23,6 +23,7 @@ import {
   markedNames,
   markedPart,
   notFoundNames,
+  personalNames,
   plainQuote,
   retried,
   alertsOn,
@@ -72,6 +73,7 @@ import {
   visionCandidates,
   visionField,
   withFinalAnswer,
+  withPersonalPart,
   withOutcome,
   withoutDraft,
   withoutLeadingReminders,
@@ -237,6 +239,29 @@ type Vision = {
   names: FileNames
   /** Set when the vision names the anti-patterns file itself. */
   namedInVision?: NamedInVision
+  /**
+   * The marked part of the person's own CLAUDE.md, beside a project source.
+   * Only the `{{vision}}` field holds it; every reader of `text` (titles,
+   * learn places, anti-pattern sections, the status) reads the project's.
+   */
+  personal?: { path: string; text: string }
+}
+
+/**
+ * The vision: the project's source (`readProjectVision`) with the person's own
+ * invariants (`readPersonalPart`) beside it. With only the personal part, the
+ * vision is that part as it is, numbers kept, with no anti-patterns file and
+ * no directive, and `names` name it (`personalNames`). Undefined when neither
+ * exists: then Course Keeper sends nothing.
+ */
+async function readVision($: $): Promise<Vision | undefined> {
+  const [project, personal] = await Promise.all([readProjectVision($), readPersonalPart($)])
+  if (project === undefined) {
+    return personal === undefined ? undefined : { ...personal, names: personalNames(files) }
+  }
+
+  // The same marked part twice (a session in the configuration directory) is read once.
+  return personal === undefined || personal.text === project.text ? project : { ...project, personal }
 }
 
 /**
@@ -262,7 +287,7 @@ type Vision = {
  * The anti-patterns file is looked for beside the instruction file, and the
  * directive is the first line of the part that is not empty.
  */
-async function readVision($: $): Promise<Vision | undefined> {
+async function readProjectVision($: $): Promise<Vision | undefined> {
   let repo: SessionRepo | null
   try {
     repo = await $.session.repo()
@@ -353,6 +378,43 @@ async function readMarkedPart(
   return undefined
 }
 
+/**
+ * The person's own invariants: the marked part (`markedPart`) of CLAUDE.md in
+ * the Claude Code configuration directory, which is CLAUDE_CONFIG_DIR when it
+ * is set and not empty, else HOME/.claude. Undefined when neither can be
+ * read, when the file is no regular file once every link is followed, or when
+ * it has no marked part. The rule that a file lies under the project root does
+ * not apply to this one file: a person's CLAUDE.md is often a link into a
+ * dotfiles repository, and Claude Code loads it into every session, so the
+ * check's copy of the session holds it already.
+ */
+async function readPersonalPart($: $): Promise<{ path: string; text: string } | undefined> {
+  let dir: string
+  try {
+    const config = await $.env.get('CLAUDE_CONFIG_DIR')
+    if (config !== undefined && config !== '') {
+      dir = config
+    } else {
+      const home = await $.env.get('HOME')
+      if (home === undefined || home === '') return undefined
+      dir = `${home.replace(/\/+$/, '')}/.claude`
+    }
+  } catch {
+    return undefined
+  }
+  const path = `${dir.replace(/\/+$/, '')}/CLAUDE.md`
+  try {
+    const stat = await $.fs.stat(path, { resolve: true })
+    if (stat.kind !== 'file' || stat.realPath === undefined) return undefined
+    const text = markedPart(await $.fs.read(stat.realPath))
+
+    return text === undefined ? undefined : { path, text }
+  } catch {
+    // Missing or unreadable.
+    return undefined
+  }
+}
+
 /** Where `path` lands, every link followed; undefined when it cannot be told. */
 async function realPath($: $, path: string): Promise<string | undefined> {
   try {
@@ -377,7 +439,7 @@ async function realFileUnder($: $, path: string, root: string): Promise<string |
 
 /** The text that fills the `{{vision}}` field of a prompt. */
 function fieldOf(vision: Vision): string {
-  return visionField(vision.text, vision.antiPatterns?.text)
+  return withPersonalPart(visionField(vision.text, vision.antiPatterns?.text), vision.personal?.text)
 }
 
 async function record($: $, id: string, outcome: string): Promise<string> {
@@ -590,6 +652,7 @@ async function runCommand($: $, args: string): Promise<string> {
         vision?.names ?? notFoundNames(files),
         vision?.namedInVision,
         vision?.text,
+        vision?.personal?.path,
       )
     }
     case 'check':
@@ -830,6 +893,8 @@ async function testDraft(
     )
   }
   const added = addDraftSentence(read.text, read.antiPatterns?.text, draft.place, draft.sentence)
+  // The sentence goes into the project's text; the personal part stays beside it.
+  const sentenceField = withPersonalPart(added.text, read.personal?.text)
   // The excerpt leaves out the middle of a long turn. When the agent's words
   // fall there, no check can see them, and no model is called. Only the
   // agent's rows count: the person can repeat the words in a message.
@@ -905,8 +970,8 @@ async function testDraft(
 
   const earlier = earlierTurns(rows, failing)
   const [verify, ...withSentence] = await Promise.all([
-    ask(failing, added.text),
-    ...earlier.map(turn => ask(turn, added.text)),
+    ask(failing, sentenceField),
+    ...earlier.map(turn => ask(turn, sentenceField)),
   ])
   // An earlier turn's alert counts as new only when today's vision is silent there.
   const found = await Promise.all(
