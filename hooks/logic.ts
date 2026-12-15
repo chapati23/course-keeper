@@ -1107,6 +1107,40 @@ export function antiPatternsDirective(
   return name !== '' && isMarkdownOutsideHidden(name) ? { kind: 'named', name } : { kind: 'refused' }
 }
 
+const INVARIANTS_FILE_LINE =
+  /^ {0,3}<!--[ \t]*course-keeper:[ \t]*invariants[ \t]*=[ \t]*(.*?)[ \t]*-->[ \t]*$/i
+
+/**
+ * The invariants file that a project's AGENTS.md or CLAUDE.md names, in one
+ * HTML comment alone on its line, such as
+ * `<!-- course-keeper: invariants = VISION.md -->`. The line can stand
+ * anywhere in the file, as the mark line can, but not inside a fenced code
+ * block. Only the first such line counts. The name must pass `fileName` and
+ * `isMarkdownOutsideHidden`; otherwise the line is `refused` and names no
+ * file. Undefined: no such line.
+ */
+export function invariantsFileLine(
+  text: string,
+): { kind: 'named'; name: string } | { kind: 'refused' } | undefined {
+  // A byte order mark before the first line does not count.
+  const lines = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).split('\n').map(line => line.replace(/\r$/, ''))
+  const fenced = fencedLines(lines, true)
+  const at = lines.findIndex((line, i) => !fenced[i] && INVARIANTS_FILE_LINE.test(line))
+  if (at === -1) return undefined
+  const name = fileName(INVARIANTS_FILE_LINE.exec(lines[at] ?? '')?.[1], '')
+
+  return name !== '' && isMarkdownOutsideHidden(name) ? { kind: 'named', name } : { kind: 'refused' }
+}
+
+/**
+ * What became of the line that names the invariants file: the instruction
+ * file `file` that holds it, the name it gives, and `state`: `read` when
+ * that file is the vision, `missing` when it was not found, could not be
+ * read, or leads to a file that may not be read, `refused` when the line
+ * names no file that may be read.
+ */
+export type NamedInvariants = { file: string; name?: string; state: 'read' | 'missing' | 'refused' }
+
 /**
  * Where the anti-patterns file of a project comes from, when the vision has
  * a directive: `read` when the named file was read, `missing` when it was
@@ -1136,7 +1170,8 @@ export function hasNumberedItems(vision: string): boolean {
  * The text `/course-keeper` prints. With `visionText` and an anti-patterns
  * file, a vision without numbered items gets a line that says the file needs them.
  * Without a vision, it points to /course-keeper init unless `canInit` is false
- * (the project root is not known, so init cannot run).
+ * (the project root is not known, so init cannot run). `namedInvariants` adds
+ * what became of the line that names the invariants file.
  */
 export function statusText(
   record: CourseKeeperSession,
@@ -1147,6 +1182,7 @@ export function statusText(
   visionText?: string,
   personalPath?: string,
   canInit = true,
+  namedInvariants?: NamedInvariants,
 ): string {
   const named = ` (named in ${names.vision})`
   const unnumbered =
@@ -1177,10 +1213,24 @@ export function statusText(
                 ]
               : []),
           ]
+  const namedLines =
+    namedInvariants?.state === 'missing'
+      ? [
+          `${namedInvariants.name ?? ''}: not found or not readable (named in ${namedInvariants.file}). ` +
+            'Course Keeper looked in the other places.',
+        ]
+      : namedInvariants?.state === 'refused'
+        ? [
+            `<!-- course-keeper: invariants = … --> in ${namedInvariants.file} is not used: ` +
+              'it must name a Markdown file in the project, outside hidden folders.',
+          ]
+        : []
+  const namedIn = namedInvariants?.state === 'read' ? ` (named in ${namedInvariants.file})` : ''
   const lines = [
     ...(visionPath === undefined
       ? [`No ${names.vision} found, so no checks run.`, ...(canInit ? [INIT_POINTER] : [])]
-      : [`${visionAtStart(names)}: ${visionPath}`]),
+      : [`${visionAtStart(names)}: ${visionPath}${namedIn}`]),
+    ...namedLines,
     ...(personalPath === undefined ? [] : [`${visionAtStart(personalNames(names))}: ${personalPath}`]),
     ...antiPatternsLines,
     `Checks: ${record.isOff ? 'off' : 'on'} for this session.`,

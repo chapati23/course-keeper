@@ -103,6 +103,7 @@ import {
   fillInitPrompt,
   initDraftText,
   initMaterial,
+  invariantsFileLine,
   invariantsList,
   isFeedbackNote,
   memoryDirName,
@@ -2433,6 +2434,36 @@ describe('the person\'s own invariants', () => {
     ).toMatch(
       /^INVARIANTS\.md: \/r\/INVARIANTS\.md\nThe marked part of your user CLAUDE\.md: \/h\/\.claude\/CLAUDE\.md\nANTI-PATTERNS\.md: \/r\/ANTI-PATTERNS\.md\nChecks: on/,
     )
+  })
+})
+
+describe('the line that names the invariants file', () => {
+  const line = (name: string) => `<!-- course-keeper: invariants = ${name} -->`
+
+  test('the first such line outside a code fence counts, anywhere in the file', () => {
+    expect(invariantsFileLine(`# Agents\n\nRun the tests.\n\n${line('VISION.md')}\n${line('other.md')}\n`)).toEqual({ kind: 'named', name: 'VISION.md' })
+    expect(invariantsFileLine(`${String.fromCharCode(0xfeff)}${line('./docs//rules.markdown')}\r\n# A\r\n`)).toEqual({ kind: 'named', name: 'docs/rules.markdown' })
+    expect(invariantsFileLine('   <!--Course-Keeper:invariants=VISION.md-->\t\n')).toEqual({ kind: 'named', name: 'VISION.md' })
+    expect(invariantsFileLine(`\`\`\`markdown\n${line('example.md')}\n\`\`\`\n${line('VISION.md')}\n`)).toEqual({ kind: 'named', name: 'VISION.md' })
+  })
+
+  test('other text is no such line: the mark, the anti-patterns line, a line with words beside it, an indented or fenced one', () => {
+    for (const text of [
+      '<!-- course-keeper: invariants -->\n1. A rule.\n',
+      '<!-- course-keeper: anti-patterns = VISION.md -->\n',
+      `Write ${line('VISION.md')} here.\n`,
+      `    ${line('VISION.md')}\n`,
+      `- list\n  ~~~\n  ${line('VISION.md')}\n  ~~~\n`,
+      '# Agents\n',
+    ]) {
+      expect(invariantsFileLine(text)).toBe(undefined)
+    }
+  })
+
+  test('a name that may not be read is refused, and a later line does not replace it', () => {
+    for (const name of ['', '/etc/x.md', '~/x.md', '../x.md', '.env', '.github/x.md', 'notes.txt']) {
+      expect(invariantsFileLine(`${line(name)}\n${line('VISION.md')}\n`)).toEqual({ kind: 'refused' })
+    }
   })
 })
 

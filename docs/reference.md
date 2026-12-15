@@ -24,7 +24,7 @@ In the Code tab of the Claude desktop app: click **Plugins** (or **Customize**) 
 
 Course Keeper looks for invariants in three sources. The root is the main working tree of the repository, or the project root when the session is in no repository.
 
-1. **The invariants file**: `INVARIANTS.md` at the root, or the name in the setting `invariantsFile`. Course Keeper reads all of its text.
+1. **The invariants file**: the file that the project names ([The line that names the invariants file](#the-line-that-names-the-invariants-file)), else the name in the setting `invariantsFile`, else `INVARIANTS.md` at the root. Course Keeper reads all of its text.
 2. **The marked part of `AGENTS.md`, else of `CLAUDE.md`**, at the root. Course Keeper looks for it only when no invariants file is found or the invariants file cannot be read, also when the setting names another file. It tries `AGENTS.md` first. It tries `CLAUDE.md` only when `AGENTS.md` is missing, cannot be read or has no marked part.
 3. **Your personal part**: the marked part of `CLAUDE.md` in your Claude Code configuration directory. That directory is `CLAUDE_CONFIG_DIR` when the variable is set and not empty, else `$HOME/.claude`. Course Keeper looks for it in every project.
 
@@ -38,6 +38,21 @@ Sources 1 and 2 are the project's invariants; at most one of them is used. Sourc
 - Only the first mark counts. A later mark line is plain text of the part.
 - A part that holds only white space counts as no mark.
 - Course Keeper does not follow imports such as `@AGENTS.md`. It reads only the text of the file itself. So a `CLAUDE.md` that only imports `AGENTS.md` has no marked part; the mark in `AGENTS.md` is found because `AGENTS.md` is tried first.
+
+### The line that names the invariants file
+
+A project that keeps its invariants in a file with another name, such as `VISION.md`, names that file in one line of the root `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+<!-- course-keeper: invariants = VISION.md -->
+```
+
+- The line holds only this comment, with at most three spaces before it. It can stand anywhere in the file, but not inside a fenced code block. Only the first such line counts.
+- Course Keeper looks in `AGENTS.md` first, and in `CLAUDE.md` only when `AGENTS.md` has no such line. It does not look in your user `CLAUDE.md`.
+- The path is relative to the root. It can name only a Markdown file (`.md` or `.markdown`) outside hidden folders, and a symbolic link must lead to such a file under the root too: the project chooses this path, not you.
+- The named file wins over the setting `invariantsFile`, over `INVARIANTS.md` and over a marked part.
+- When the named file is not found or cannot be read, or the line names a file that Course Keeper may not read, Course Keeper looks in the other places. `/course-keeper` then says so.
+- The line needs Course Keeper 0.10.0. An older version ignores it.
 
 ### Files that lead outside the root
 
@@ -62,7 +77,7 @@ The one exception is your user `CLAUDE.md`. Course Keeper reads it wherever its 
 
 Course Keeper has two settings. Claude Code asks for them when you install the plugin. To change them later, use the plugin's rows in the `/config` menu.
 
-A value applies to every project on your machine. Claude Code keeps plugin settings in your user settings and ignores them in a project's settings files ([settings reference](https://code.claude.com/docs/en/settings-reference#pluginconfigs)), so you cannot give one project its own file name this way. To choose the anti-patterns file for one project, put the line `<!-- course-keeper: anti-patterns = <path> -->` first in its invariants (see [Where the invariants are](writing-rules.md#where-the-invariants-are)). No such line exists for the invariants file itself.
+A value applies to every project on your machine. Claude Code keeps plugin settings in your user settings and ignores them in a project's settings files ([settings reference](https://code.claude.com/docs/en/settings-reference#pluginconfigs)), so you cannot give one project its own file name this way. To name the invariants file of one project, put [a line in its `AGENTS.md` or `CLAUDE.md`](#the-line-that-names-the-invariants-file). To choose the anti-patterns file for one project, put the line `<!-- course-keeper: anti-patterns = <path> -->` first in its invariants (see [Where the invariants are](writing-rules.md#where-the-invariants-are)). Both lines win over the settings.
 
 | Setting | Default | The file it names |
 | --- | --- | --- |
@@ -92,7 +107,7 @@ Course Keeper also notes standing instructions: goals or instructions you state 
 
 ## The command
 
-- `/course-keeper` shows where the invariants and an ANTI-PATTERNS.md were found, the standing instructions with their numbers, the alerts of this session with your answers, and the result of the last check. Its first line names the source and its path: `INVARIANTS.md: <path>`, `The marked part of AGENTS.md: <path>` (or of CLAUDE.md), or `The marked part of your user CLAUDE.md: <path>` when the personal part is the only source. With a project source and the personal part, a second line names the personal part. With no source, the first line is `No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.`; a setting with another file name puts that name in place of INVARIANTS.md. The second line is then `Run /course-keeper init to draft invariants from your instruction files and memory notes.`, but only when Course Keeper can tell the project root, so that init can run. When the project's invariants have no numbered list and a ANTI-PATTERNS.md is in use, a line under the ANTI-PATTERNS.md line says that its sections and the learn step find an invariant only by its number. After a `/course-keeper forget`, it also shows the withdrawn instructions in a list "Withdrawn standing instructions:".
+- `/course-keeper` shows where the invariants and an ANTI-PATTERNS.md were found, the standing instructions with their numbers, the alerts of this session with your answers, and the result of the last check. Its first line names the source and its path: `INVARIANTS.md: <path>`, `The marked part of AGENTS.md: <path>` (or of CLAUDE.md), or `The marked part of your user CLAUDE.md: <path>` when the personal part is the only source. With a project source and the personal part, a second line names the personal part. With no source, the first line is `No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.`; a setting with another file name puts that name in place of INVARIANTS.md. When the project's `AGENTS.md` or `CLAUDE.md` names the invariants file, the first line ends with `(named in AGENTS.md)` or `(named in CLAUDE.md)`. When Course Keeper does not use that line, a line under the first ones says why: `<name>: not found or not readable (named in AGENTS.md). Course Keeper looked in the other places.`, or `<!-- course-keeper: invariants = … --> in AGENTS.md is not used: it must name a Markdown file in the project, outside hidden folders.` The second line is then `Run /course-keeper init to draft invariants from your instruction files and memory notes.`, but only when Course Keeper can tell the project root, so that init can run. When the project's invariants have no numbered list and a ANTI-PATTERNS.md is in use, a line under the ANTI-PATTERNS.md line says that its sections and the learn step find an invariant only by its number. After a `/course-keeper forget`, it also shows the withdrawn instructions in a list "Withdrawn standing instructions:".
 - `/course-keeper forget <n>` removes standing instruction n. Later checks are told not to enforce it.
 - `/course-keeper check` runs a check now.
 - `/course-keeper off` and `/course-keeper on` switch the checks for this session. Standing instructions are still noted while checks are off.

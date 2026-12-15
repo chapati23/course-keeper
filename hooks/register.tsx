@@ -49,6 +49,7 @@ import {
   formatAlerts,
   formatInstructions,
   invariantTitle,
+  invariantsFileLine,
   isCheckRunning,
   isMarkdownOutsideHiddenUnder,
   isUnderRoot,
@@ -95,7 +96,7 @@ import {
   withoutInit,
   withoutMarkedPart,
 } from './logic'
-import type { EarlierTest, ExcerptResult, FileNames, InitSource, NamedInVision, Turn } from './logic'
+import type { EarlierTest, ExcerptResult, FileNames, InitSource, NamedInVision, NamedInvariants, Turn } from './logic'
 
 type $ = EngineInterface
 
@@ -291,7 +292,9 @@ async function readVision($: $): Promise<Vision | undefined> {
  * is a repository is unknown, and there is no project source; `readVision`
  * can still return the personal part alone. ANTI-PATTERNS.md in the
  * same directory is read too; without the invariants file it is not used.
- * The invariants file has one name: the setting's value, else INVARIANTS.md.
+ * The invariants file has one name: the one that the project's AGENTS.md or
+ * CLAUDE.md gives in its line (`readNamedInvariants`) when that file can be
+ * read, else the setting's value, else INVARIANTS.md.
  * When it leads to a file under the root, that file is read, and its name is
  * the vision name in `names`. The anti-patterns name is the one the vision
  * names in its directive, else the configured one; it is resolved at each
@@ -312,11 +315,12 @@ async function readProjectVision($: $): Promise<Vision | undefined> {
   const place = await projectRoot($)
   if (place === undefined) return undefined
   const { dir, root } = place
-  let real = await realFileUnder($, `${dir}/${files.vision}`, root)
-  let name: string | undefined
-  let text: string | undefined
+  const own = await readNamedInvariants($, dir, root)
+  let real = own?.real ?? (await realFileUnder($, `${dir}/${files.vision}`, root))
+  let name = own?.real === undefined ? undefined : own.line.name
+  let text = own?.text
   let isMarked = false
-  if (real !== undefined) {
+  if (text === undefined && real !== undefined) {
     try {
       text = await $.fs.read(real)
       name = files.vision
@@ -378,6 +382,44 @@ async function projectRoot($: $): Promise<{ dir: string; root: string } | undefi
   const root = await realPath($, dir === '' ? '/' : dir)
 
   return root === undefined ? undefined : { dir, root }
+}
+
+/**
+ * The invariants file that the project names itself (`invariantsFileLine`):
+ * the line of AGENTS.md at `dir`, else that of CLAUDE.md, each read as for a
+ * marked part. `real` and `text` are set when the named file was read. The
+ * project chose the name, so the file it leads to must pass
+ * `isMarkdownOutsideHiddenUnder`. Undefined when neither file has the line.
+ */
+async function readNamedInvariants(
+  $: $,
+  dir: string,
+  root: string,
+): Promise<{ line: NamedInvariants; real?: string; text?: string } | undefined> {
+  for (const file of INSTRUCTION_FILES) {
+    const holder = await realFileUnder($, `${dir}/${file}`, root)
+    if (holder === undefined) continue
+    let found
+    try {
+      found = invariantsFileLine(await $.fs.read(holder))
+    } catch {
+      // Unreadable: no line.
+      continue
+    }
+    if (found === undefined) continue
+    if (found.kind === 'refused') return { line: { file, state: 'refused' } }
+    const { name } = found
+    const missing = { line: { file, name, state: 'missing' as const } }
+    const real = await realFileUnder($, `${dir}/${name}`, root)
+    if (real === undefined || !isMarkdownOutsideHiddenUnder(real, root)) return missing
+    try {
+      return { line: { file, name, state: 'read' }, real, text: await $.fs.read(real) }
+    } catch {
+      return missing
+    }
+  }
+
+  return undefined
 }
 
 /**
@@ -690,6 +732,7 @@ async function runCommand($: $, args: string): Promise<string> {
     case '': {
       const vision = await readVision($)
       const { record: held } = await load($, id)
+      const place = await projectRoot($)
 
       return statusText(
         held,
@@ -700,7 +743,8 @@ async function runCommand($: $, args: string): Promise<string> {
         vision?.text,
         vision?.personal?.path,
         // The pointer to init only where init can run.
-        vision !== undefined || (await projectRoot($)) !== undefined,
+        vision !== undefined || place !== undefined,
+        place === undefined ? undefined : (await readNamedInvariants($, place.dir, place.root))?.line,
       )
     }
     case 'check':

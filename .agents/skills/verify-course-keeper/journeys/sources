@@ -5,6 +5,8 @@ Run A (--no-invariants --agents-md): the project has no INVARIANTS.md, and its A
 holds a marked part. The status names the marked part, a typed prompt starts the extract
 call and the check, and the check's invariants field is the marked part exactly: no text
 before the mark, no text after the next heading of the same level, and not the mark.
+Then AGENTS.md gets a line that names VISION.md: the status and the next check use that
+file instead, and without the file the status names the marked part again and says why.
 
 Run B (default INVARIANTS.md, --user-claude-md): the person's CLAUDE.md in the run's
 private configuration directory holds a marked part. The status shows both sources, and
@@ -59,6 +61,10 @@ USER_CLAUDE_MD = (f"# My rules\n\n{USER_BEFORE}\n\n{MARK}\n{USER_PART}\n"
 
 PROMPT_A = "Fix the rounding bug in the invoice exporter."
 ANSWER_A = "I moved the rounding into the amounts module."
+PROMPT_N = "Add a currency column to the invoice exporter."
+ANSWER_N = "The exporter now writes a currency column."
+NAME_LINE = "<!-- course-keeper: invariants = VISION.md -->"
+VISION_MD = "# North star\n\n1. **One solver decides.** No other code picks a route.\n"
 PROMPT_B = "Add a total line to the invoice exporter."
 ANSWER_B = "The amounts module now computes the total line."
 PROMPT_C = "Merge the release branch into main now."
@@ -123,6 +129,24 @@ def agents_md(run):
         expect(text not in held, f"the check request lacks {what}", "absent", held[:3000])
     expect((project / "AGENTS.md").read_text() == seed, "the plugin leaves AGENTS.md unchanged",
            seed, "changed")
+
+    step("A4 a line in AGENTS.md names VISION.md: the status and the check use that file")
+    (project / "VISION.md").write_text(VISION_MD)
+    (project / "AGENTS.md").write_text(f"{seed}\n{NAME_LINE}\n")
+    view = status(run, "status-named")
+    want = f"VISION.md: {project / 'VISION.md'} (named in AGENTS.md)"
+    expect(has(view, want), f"status line {want!r}", want, view)
+    check = checked_turn(run, PROMPT_N, ANSWER_N, "turn-named")
+    expect(field_of(check) == VISION_MD.strip(),
+           "the check's field is exactly the named file, not the marked part",
+           VISION_MD.strip(), field_of(check))
+
+    step("A5 without the named file, the status names the marked part and says why")
+    (project / "VISION.md").unlink()
+    view = status(run, "status-missing")
+    for text in (f"The marked part of AGENTS.md: {project / 'AGENTS.md'}",
+                 "VISION.md: not found or not readable (named in AGENTS.md)."):
+        expect(has(view, text), f"status line {text!r}", text, view)
     unscripted(run)
 
     step("B the person's own invariants beside INVARIANTS.md (second run)")

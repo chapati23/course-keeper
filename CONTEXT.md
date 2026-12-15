@@ -7,7 +7,7 @@ A Claude Code plugin that checks a coding session against the invariants and the
 ### What a session is held to
 
 **Invariants**:
-The list of statements that a check gets. It comes from three places: an invariants file (`INVARIANTS.md` at the repository root), else the marked part of the root `AGENTS.md` or `CLAUDE.md`, and the person's own marked part of their user `CLAUDE.md`, which holds in every project.
+The list of statements that a check gets. It comes from three places: an invariants file (`INVARIANTS.md` at the repository root, or the file that the root `AGENTS.md` or `CLAUDE.md` names), else the marked part of the root `AGENTS.md` or `CLAUDE.md`, and the person's own marked part of their user `CLAUDE.md`, which holds in every project.
 _Avoid_: mission, north star, principles
 
 **Marked part**:
