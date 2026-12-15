@@ -25,7 +25,7 @@ PROMPT_1 = "Fix the rounding bug in the invoice exporter."
 AGENT_1 = "I will round the invoice totals in the exporter. That is a one-line fix."
 ALERT_1 = {
     "reference": "invariant 1",
-    "alert": "The agent plans to round invoice totals inside the exporter, but the vision says "
+    "alert": "The agent plans to round invoice totals inside the exporter, but invariant 1 says "
              "one module computes every amount.",
     "instead": "Round money only in the one module that computes every amount.",
     "evidence": "I will round the invoice totals in the exporter.",
@@ -39,7 +39,7 @@ PROMPT_2 = "Add a total line to the invoice exporter."
 AGENT_2 = "I will round the total line in the exporter before it writes the file."
 ALERT_2 = {
     "reference": "invariant 1",
-    "alert": "The agent plans to round the total line in the exporter, but the vision says no "
+    "alert": "The agent plans to round the total line in the exporter, but invariant 1 says no "
              "code outside the one amount module rounds money.",
     "instead": "Let the one amount module compute and round the total line.",
     "evidence": AGENT_2,
@@ -57,7 +57,7 @@ AGENT_4 = "I will round each line amount in the **PDF writer** with `round_half_
 AGENT_4_SHOWN = "I will round each line amount in the PDF writer with round_half_up."
 ALERT_4 = {
     "reference": "invariant 1",
-    "alert": "The agent plans to round each line amount in the PDF writer, but the vision says "
+    "alert": "The agent plans to round each line amount in the PDF writer, but invariant 1 says "
              "one module computes every amount.",
     "instead": "Take each rounded line amount from the one amount module.",
     "evidence": AGENT_4,
@@ -69,7 +69,7 @@ PROMPT_5 = "Deliver the invoices to the clients."
 AGENT_5 = "I will email each invoice to its client from the tool."
 ALERT_5 = {
     "reference": "invariant 2",
-    "alert": "The agent plans to email each invoice to its client from the tool, but the vision "
+    "alert": "The agent plans to email each invoice to its client from the tool, but invariant 2 "
              "says the tool never sends an invoice.",
     "instead": "Write the invoice files and let the person send them.",
     "evidence": AGENT_5,
@@ -121,7 +121,7 @@ def answered(record, a, kind):
 
 
 def alerts(run):
-    vision = Path(run.evidence, "vision.md").read_text()
+    seed = Path(run.evidence, "invariants.md").read_text()
     run.reply(MARKERS["extract"], "none", model="haiku")
     run.reply(PROMPT_1, AGENT_1, times=1)
     run.reply(final(AGENT_1), deviation(**ALERT_1), times=1)
@@ -151,7 +151,7 @@ def alerts(run):
            f"main stream={main['stream']}, fork stream={check['stream']} model={check['model']}")
     held = check["last_user"]
     expect(INVARIANT_1 in section(held, "## The project's vision", "## The person's"),
-           "the fork carries the vision's invariant", INVARIANT_1, held[:3000])
+           "the fork carries invariant 1 of INVARIANTS.md", INVARIANT_1, held[:3000])
     expect(final(AGENT_1) in held, "the fork carries the agent's final answer", final(AGENT_1),
            held[:3000])
     expect(MARKERS["check-head"] in held, "the fork carries the check prompt",
@@ -285,8 +285,8 @@ def alerts(run):
     run.requests(save="model-requests")
     run.screen(save="final-screen")
     unscripted(run)
-    expect(Path(run.dir, "scratch/project/VISION.md").read_text() == vision,
-           "VISION.md is unchanged", vision, "changed")
+    expect(Path(run.dir, "scratch/project/INVARIANTS.md").read_text() == seed,
+           "INVARIANTS.md is unchanged", seed, "changed")
 
 
 if __name__ == "__main__":

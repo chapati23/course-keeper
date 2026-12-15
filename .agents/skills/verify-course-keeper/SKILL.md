@@ -1,6 +1,6 @@
 ---
 name: verify-course-keeper
-description: "Drive the Course Keeper plugin in an isolated Claude Code session with scripted model replies, in the terminal and through a stand-in for the Claude desktop app. Use it to prove a change to the /course-keeper command, the alert row or desktop card and their buttons, standing instructions or the learn step, and to capture evidence."
+description: "Drive the Course Keeper plugin in an isolated Claude Code session with scripted model replies, in the terminal and through a stand-in for the Claude desktop app. Use it to prove a change to the /course-keeper command, the alert row or desktop card and their buttons, standing instructions, the learn step or the sources of the invariants, and to capture evidence."
 ---
 
 # Verify Course Keeper
@@ -29,7 +29,7 @@ CLAUDE_BIN=/absolute/path/to/claude .agents/skills/verify-course-keeper/journeys
 .agents/skills/verify-course-keeper/journeys/desktop
 ```
 
-The last line is `PASS <evidence directory>`, or the journey exits non-zero and prints `FAIL`, the promise that broke, what it expected, what it saw, and the evidence directory. The journeys are `session`, `alerts`, `instructions`, `learn` (terminal) and `desktop`; [the feature map](features/README.md) says what each one proves.
+The last line is `PASS <evidence directory>`, or the journey exits non-zero and prints `FAIL`, the promise that broke, what it expected, what it saw, and the evidence directory. The journeys are `session`, `alerts`, `instructions`, `learn`, `sources` (terminal) and `desktop`; [the feature map](features/README.md) says what each one proves.
 
 To drive by hand, start a run and keep the two paths that it prints:
 
@@ -43,7 +43,8 @@ Line 1 is the run directory (`RUN` below). Line 2 is the evidence directory. A s
 What a run owns:
 
 - a private `HOME` and `CLAUDE_CONFIG_DIR`, with a synthetic API key;
-- a fixture project with a two-invariant `VISION.md` (`--vision FILE` replaces it, `--no-vision` leaves it out, `--anti-patterns FILE` adds `ANTI-PATTERNS.md`);
+- a fixture project with a two-invariant `INVARIANTS.md` (`--invariants FILE` replaces it, `--no-invariants` leaves it out, `--anti-patterns FILE` adds `ANTI-PATTERNS.md`, `--agents-md FILE` adds `AGENTS.md`);
+- with `--user-claude-md FILE`, a `CLAUDE.md` in the run's private configuration directory, the place of the person's own invariants;
 - a model endpoint on a loopback port that serves scripted replies and logs every request;
 - a terminal run: a private tmux server on its own socket (150 by 42), with Claude Code started as `--plugin-dir <this checkout> --setting-sources "" --strict-mcp-config --tools ""`;
 - a desktop run: a host process that starts the app's Claude Code in its stream-json mode, with the plugin loaded from this checkout.
@@ -69,7 +70,7 @@ Terminal run:
 - `tmux`: the server on the run's socket is alive and its pane still runs the Claude process that `start` launched;
 - `version`: Claude Code is 2.1.323 or later;
 - `endpoint`: the loopback port answers with this run's token, so the port is ours;
-- `plugin`: `/course-keeper` shows `VISION.md: <run>/scratch/project/VISION.md`, so the hooks loaded from this checkout.
+- `plugin`: `/course-keeper` shows `INVARIANTS.md: <run>/scratch/project/INVARIANTS.md`, so the hooks loaded from this checkout. Without the fixture's `INVARIANTS.md`, the doctor expects the first line for the source that the plugin reads next: `The marked part of AGENTS.md: …`, then `The marked part of your user CLAUDE.md: <run>/scratch/profile/CLAUDE.md`, then `No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found, so no checks run.` It tells a marked file by a line that holds only `<!-- course-keeper: invariants -->`; it does not see code fences or an empty part.
 
 Desktop run: `host` (the host and the Claude Code it started are alive), `version` (the number, and whether this is the app's pinned build), `endpoint`, `initialize` (the `course-keeper` command and the plugin UI capability are present), `surfaces` (`["desktop"]`, or "not attached yet" after `--attach-later`), and `plugin`.
 
@@ -108,7 +109,7 @@ How to script the model. The plugin's own requests carry stable text in the last
 | Learn draft | session model, streaming | `# Learn from a catch` | the forms at the end of `prompts/learn.md` |
 | Learn excerpt check | session model, not streaming | `This is a check that the Course Keeper plugin runs on a coding session` | as for a check |
 
-The first rule that matches wins. A request that matches no rule gets `OK.`; the plugin then records a malformed reply. A typed prompt of 12 or more characters starts three requests: the main turn, the `haiku` call and, when the turn ends, the check. Script all three.
+The first rule that matches wins. A request that matches no rule gets `OK.`; the plugin then records a malformed reply. Claude Code 2.1.347 and later also asks the model for a session title after a typed prompt, and that request quotes the prompt. The endpoint answers it itself with a fixed title, before any rule, and logs it as `session title`; `--unscripted` does not list it. A typed prompt of 12 or more characters starts three requests: the main turn, the `haiku` call and, when the turn ends, the check. Script all three.
 
 The repository also has unit tests on a simulated engine: `claude plugin test .` from the checkout root. They are faster and cover branches that no person can reach, but they do not start Claude Code.
 
@@ -121,7 +122,7 @@ Everything lands in the evidence directory, `<system temp>/ckv-<8 hex>/evidence`
 - screens saved with `--save`, and `launch.txt`, `doctor.txt`, `final-screen.txt`, `model-requests.txt`;
 - store snapshots saved with `control store --save`;
 - `run-marker.json`, which marks the directory as a run of this harness;
-- `vision.md`, the seed of the fixture's vision file;
+- `invariants.md`, the seed of the fixture's `INVARIANTS.md`; `agents.md` and `user-claude.md`, the seeds of `--agents-md` and `--user-claude-md`;
 - a desktop run: `frames.jsonl` (every message between the host and Claude Code, both directions), `spawn.json` (the arguments and environment of the Claude Code process) and `cli-debug.log`.
 
 Proof standards:
@@ -133,7 +134,7 @@ Proof standards:
 - State the limit in every report: a scripted reply proves how Course Keeper handles a reply. It does not prove that a model detects a deviation, notes an instruction or drafts a good sentence.
 - For a desktop run, state the second limit too: the run is a stand-in. It proves what the app's Claude Code returns for the desktop surface. It does not prove the app's painting, its notifications or its keyboard handling. [Alerts in the desktop app](features/desktop.md) lists what the stand-in sets up that the app does not.
 - End each proof with `control requests RUN --unscripted`. A request that got the default reply means the script, not the plugin, decided the outcome.
-- Where the feature promises to write nothing, compare the fixture's `VISION.md` with `vision.md` and list the project directory.
+- Where the feature promises to write nothing, compare the fixture's `INVARIANTS.md` with `invariants.md` and list the project directory.
 
 Evidence holds absolute paths of this machine and the full body of every model request. Check it before you post it outside the machine.
 
@@ -162,5 +163,5 @@ Evidence directories accumulate under the system temp directory as `ckv-*`. Copy
 
 - `control`: the session controller for both surfaces. `control --help` prints every command and a block of notes.
 - `desktop_host.py`: the host that a desktop run uses. `control` starts it; do not run it by hand.
-- `journeys/session`, `journeys/alerts`, `journeys/instructions`, `journeys/learn`, `journeys/desktop`: one executable proof per feature. Each prints `step <name>` lines and ends with `PASS <evidence directory>`. `journeys/desktop --cli PATH` runs the desktop proof on another Claude Code build.
+- `journeys/session`, `journeys/alerts`, `journeys/instructions`, `journeys/learn`, `journeys/sources`, `journeys/desktop`: one executable proof per feature. Each prints `step <name>` lines and ends with `PASS <evidence directory>`. `journeys/desktop --cli PATH` runs the desktop proof on another Claude Code build.
 - `journeys/lib.py`: shared code for the journeys. Read it before you write a new journey; a journey calls `control` as subprocesses, as an agent does.

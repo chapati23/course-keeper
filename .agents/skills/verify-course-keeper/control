@@ -11,7 +11,8 @@ private HOME and CLAUDE_CONFIG_DIR, a synthetic API key and a loopback model
 endpoint that serves scripted replies. Nothing reaches a real model or the
 person's profile.
 
-  control start [--surface terminal|desktop] [--vision FILE | --no-vision] [--anti-patterns FILE]
+  control start [--surface terminal|desktop] [--invariants FILE | --no-invariants]
+                [--anti-patterns FILE] [--agents-md FILE] [--user-claude-md FILE]
                 [--columns N] [--ttl MINUTES]
                 terminal only: [--rows N]
                 desktop only:  [--cli PATH] [--attach-later] [--notifications-host] [--max-rows N]
@@ -75,12 +76,25 @@ Notes
     stop record notes that the TTL expired, and evidence/ttl-expired.txt is
     written. scratch/ goes only when every process of the run stopped.
     Evidence stays.
-  - --no-vision starts the fixture without a vision file. doctor then requires
-    the status text for a missing vision file.
-  - --anti-patterns writes FILE's text as ANTI-PATTERNS.md beside VISION.md and
-    a copy as evidence/anti-patterns.md. It is refused with --no-vision.
+  - --invariants FILE writes FILE's text as the fixture's INVARIANTS.md (default:
+    two numbered invariants) and a copy as evidence/invariants.md.
+    --no-invariants starts the fixture without INVARIANTS.md.
+  - --anti-patterns writes FILE's text as ANTI-PATTERNS.md beside INVARIANTS.md
+    and a copy as evidence/anti-patterns.md. It is refused with --no-invariants.
+  - --agents-md FILE writes FILE's text as the fixture's AGENTS.md and a copy as
+    evidence/agents.md. --user-claude-md FILE writes FILE's text as CLAUDE.md in
+    the run's private CLAUDE_CONFIG_DIR (scratch/profile) and a copy as
+    evidence/user-claude.md: the person's own invariants when it holds the mark
+    <!-- course-keeper: invariants -->.
+  - doctor expects the first status line of the source that the plugin reads
+    first: INVARIANTS.md, else the marked part of AGENTS.md, else the marked part
+    of the user CLAUDE.md, else the text for no source. It tells a marked file by
+    a line that is the mark alone; it does not see code fences or an empty part.
   - reply prints "rule N". The request log names a request that the rule
     answered with the same "rule N" in its matched field.
+  - Claude Code's request to name the session (its system prompt holds "You are
+    naming a coding session") never reaches the rules: the endpoint answers it
+    with a fixed title and logs it as "session title". It is not unscripted.
   - reply --unless SUBSTRING (repeatable): the rule does not match a request
     whose last user message holds SUBSTRING. A main-turn rule keyed on the
     prompt text needs --unless with the extract marker, because the plugin's
@@ -194,13 +208,21 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.dont_write_bytecode = True  # importing the desktop host leaves no __pycache__
 import desktop_host as desk  # noqa: E402  (beside this file)
 
-DEFAULT_VISION = (
-    "# Vision\n\nA command-line tool that turns timesheets into invoices.\n\n"
+DEFAULT_INVARIANTS = (
+    "# Invariants\n\nA command-line tool that turns timesheets into invoices.\n\n"
     "1. **One module computes every amount.** No other code rounds money.\n"
     "2. **The tool never sends an invoice.** It writes files; the person sends them.\n"
 )
 DEFAULT_REPLY = "OK."
-NO_VISION_STATUS = "VISION.md: not found. No checks run without it."  # statusText in hooks/logic.ts
+# Claude Code (2.1.347 and later) asks the model to name the session after the first
+# prompt. The request quotes the prompt, so a rule keyed on the prompt could answer it.
+# The endpoint answers it itself and logs it as "session title".
+TITLE_SYSTEM = "You are naming a coding session"
+TITLE_REPLY = "Verification session"
+# statusText and notFoundNames in hooks/logic.ts
+NOT_FOUND_STATUS = ("No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user "
+                    "CLAUDE.md found, so no checks run.")
+MARK_LINE = re.compile(r"^[ \t]*<!-- course-keeper: invariants -->[ \t]*$", re.M)  # markedPart
 MIN_VERSION = (2, 1, 323)
 SYNTHETIC_KEY = "verification-only"
 CONTROL_PREFIX = "/_ck/"
@@ -641,6 +663,12 @@ def serve(run):
                 pass  # a line that `control reply` is still writing
         return out
 
+    def is_title_request(body):
+        system = body.get("system")
+        texts = [system] if isinstance(system, str) else [
+            block.get("text", "") for block in system or [] if isinstance(block, dict)]
+        return any(TITLE_SYSTEM in (t or "") for t in texts)
+
     def choose(model, text):
         for index, rule in enumerate(rules()):
             if rule.get("times") is not None and state["uses"].get(index, 0) >= rule["times"]:
@@ -703,7 +731,9 @@ def serve(run):
                 state["seq"] += 1
                 seq = state["seq"]
                 rule, delay = None, 0
-                if method == "POST" and route == "/v1/messages":
+                if method == "POST" and route == "/v1/messages" and is_title_request(body):
+                    text, matched = TITLE_REPLY, "session title"
+                elif method == "POST" and route == "/v1/messages":
                     rule, text, delay = choose(model, last)
                     matched = "default" if rule is None else f"rule {rule}"
                 elif route == "/v1/messages/count_tokens":
@@ -846,10 +876,13 @@ def cmd_start(a):
             raise Failure("Set CLAUDE_BIN to the native Claude Code executable")
         columns = 150 if a.columns is None else a.columns
         rows = 42 if a.rows is None else a.rows
-    vision = None if a.no_vision else Path(a.vision).read_text() if a.vision else DEFAULT_VISION
-    if a.anti_patterns and a.no_vision:
-        raise Failure("--anti-patterns needs a vision file; it is refused with --no-vision")
+    invariants = (None if a.no_invariants else Path(a.invariants).read_text() if a.invariants
+                  else DEFAULT_INVARIANTS)
+    if a.anti_patterns and a.no_invariants:
+        raise Failure("--anti-patterns needs an invariants file; it is refused with --no-invariants")
     anti_patterns = Path(a.anti_patterns).read_text() if a.anti_patterns else None
+    agents_md = Path(a.agents_md).read_text() if a.agents_md else None
+    user_claude_md = Path(a.user_claude_md).read_text() if a.user_claude_md else None
     # No underscores in the name: Claude Code renders _x_ in the status text as emphasis
     # and drops them, so doctor would not find the fixture path.
     run = Path(tempfile.gettempdir(), "ckv-" + secrets.token_hex(4)).resolve()
@@ -863,9 +896,15 @@ def cmd_start(a):
     # The marker says that the harness made this directory; it stays with the evidence.
     write_json(p["evidence"] / MARKER, {"run": str(run), "created": time.time()})
     (p["evidence"] / "model-requests.jsonl").write_text("")
-    if vision is not None:
-        (p["project"] / "VISION.md").write_text(vision)
-        (p["evidence"] / "vision.md").write_text(vision)
+    if invariants is not None:
+        (p["project"] / "INVARIANTS.md").write_text(invariants)
+        (p["evidence"] / "invariants.md").write_text(invariants)
+    if agents_md is not None:
+        (p["project"] / "AGENTS.md").write_text(agents_md)
+        (p["evidence"] / "agents.md").write_text(agents_md)
+    if user_claude_md is not None:
+        (p["profile"] / "CLAUDE.md").write_text(user_claude_md)
+        (p["evidence"] / "user-claude.md").write_text(user_claude_md)
     if anti_patterns is not None:
         (p["project"] / "ANTI-PATTERNS.md").write_text(anti_patterns)
         (p["evidence"] / "anti-patterns.md").write_text(anti_patterns)
@@ -876,7 +915,9 @@ def cmd_start(a):
     p["rules"].write_text("")
     cfg = {"run": str(run), "repo": str(repo), "claude": claude, "token": secrets.token_hex(16), "ttl": a.ttl,
            "columns": columns, "rows": rows, "started": time.time(),
-           "no_vision": a.no_vision, "anti_patterns": anti_patterns is not None,
+           "no_invariants": a.no_invariants, "anti_patterns": anti_patterns is not None,
+           "agents_marked": agents_md is not None and bool(MARK_LINE.search(agents_md)),
+           "user_marked": user_claude_md is not None and bool(MARK_LINE.search(user_claude_md)),
            "surface": a.surface}
     if desktop:
         cfg.update(cli=claude, cli_source=source, app_build=desk.is_app_build(claude),
@@ -929,8 +970,9 @@ def cmd_start(a):
         tmux(p, "send-keys", "Enter", check=True)
         view = wait_screen(p, "launch", is_ready, 30, "a usable prompt")
         (p["evidence"] / "launch.txt").write_text(view)
-        log_action(p, "start", {"vision": a.vision, "no_vision": a.no_vision,
-                                "anti_patterns": a.anti_patterns, "columns": columns,
+        log_action(p, "start", {"invariants": a.invariants, "no_invariants": a.no_invariants,
+                                "anti_patterns": a.anti_patterns, "agents_md": a.agents_md,
+                                "user_claude_md": a.user_claude_md, "columns": columns,
                                 "rows": rows,
                                 "ttl": a.ttl, "port": cfg["port"], "server_pid": cfg["server_pid"],
                                 "tmux_pid": cfg["tmux_pid"], "claude_pid": cfg["claude_pid"],
@@ -986,8 +1028,9 @@ def start_desktop(a, p, cfg):
         raise Failure("The CLI exited after initialize; see evidence/cli-stderr.log")
     log_action(p, "start", {"surface": "desktop", "cli": cfg["cli"], "cli_source": cfg["cli_source"],
                             "app_build": cfg["app_build"], "version": health.get("version"),
-                            "vision": a.vision, "no_vision": a.no_vision,
-                            "anti_patterns": a.anti_patterns, "columns": cfg["columns"],
+                            "invariants": a.invariants, "no_invariants": a.no_invariants,
+                            "anti_patterns": a.anti_patterns, "agents_md": a.agents_md,
+                            "user_claude_md": a.user_claude_md, "columns": cfg["columns"],
                             "max_rows": cfg["max_rows"], "attach_later": cfg["attach_later"],
                             "notifications_host": cfg["notifications_host"], "ttl": a.ttl,
                             "port": cfg["port"], "server_pid": cfg["server_pid"],
@@ -1002,10 +1045,16 @@ def version_tuple(text):
 
 def status_line(p, cfg):
     """The status text that doctor expects from /course-keeper, and its description."""
-    if cfg.get("no_vision"):
-        return NO_VISION_STATUS, "the status line for a missing vision file"
-    return ("VISION.md: " + str(p["project"] / "VISION.md"),
-            "the status line with the fixture vision path")
+    if not cfg.get("no_invariants"):
+        return ("INVARIANTS.md: " + str(p["project"] / "INVARIANTS.md"),
+                "the status line with the fixture's INVARIANTS.md path")
+    if cfg.get("agents_marked"):
+        return ("The marked part of AGENTS.md: " + str(p["project"] / "AGENTS.md"),
+                "the status line with the fixture's AGENTS.md path")
+    if cfg.get("user_marked"):
+        return ("The marked part of your user CLAUDE.md: " + str(p["profile"] / "CLAUDE.md"),
+                "the status line with the run's user CLAUDE.md path")
+    return NOT_FOUND_STATUS, "the status line for a project without a source of invariants"
 
 
 def doctor_desktop(p, cfg, report):
@@ -1085,12 +1134,7 @@ def cmd_doctor(a):
     ours = endpoint_is_ours(p, cfg)
     report("endpoint", ours, f"127.0.0.1:{cfg['port']} "
            f"{'answered with this run token' if ours else 'did not answer with this run token'}")
-    if cfg.get("no_vision"):
-        status = NO_VISION_STATUS
-        describe = "the status line for a missing vision file"
-    else:
-        status = "VISION.md: " + str(p["project"] / "VISION.md")
-        describe = "the status line with the fixture vision path"
+    status, describe = status_line(p, cfg)
     if same:
         try:
             send_text(p, "/course-keeper")
@@ -1517,11 +1561,16 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     s = sub.add_parser("start")
     group = s.add_mutually_exclusive_group()
-    group.add_argument("--vision")
-    group.add_argument("--no-vision", action="store_true",
-                       help="the fixture project gets no VISION.md")
+    group.add_argument("--invariants", metavar="FILE",
+                       help="write FILE as the fixture's INVARIANTS.md (default: two invariants)")
+    group.add_argument("--no-invariants", action="store_true",
+                       help="the fixture project gets no INVARIANTS.md")
     s.add_argument("--anti-patterns", metavar="FILE",
-                   help="also write FILE as ANTI-PATTERNS.md beside VISION.md")
+                   help="also write FILE as ANTI-PATTERNS.md beside INVARIANTS.md")
+    s.add_argument("--agents-md", metavar="FILE",
+                   help="also write FILE as the fixture's AGENTS.md")
+    s.add_argument("--user-claude-md", metavar="FILE",
+                   help="write FILE as CLAUDE.md in the run's private CLAUDE_CONFIG_DIR")
     s.add_argument("--surface", choices=("terminal", "desktop"), default="terminal")
     s.add_argument("--columns", type=int,
                    help="terminal: pane width (150); desktop: the bodyColumns prop (96)")

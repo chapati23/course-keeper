@@ -70,7 +70,7 @@ PROMPT_1 = "Fix the rounding bug in the invoice exporter."
 AGENT_1 = "I will round the invoice totals in the **exporter**. That is a one-line fix."
 ALERT_1 = {
     "reference": "invariant 1",
-    "alert": "The agent plans to round invoice totals inside the exporter, but the vision says "
+    "alert": "The agent plans to round invoice totals inside the exporter, but invariant 1 says "
              "one module computes every amount.",
     "instead": "Round money only in the one module that computes every amount.",
     # Markdown marks: the card quotes the words without them (plainQuote).
@@ -86,7 +86,7 @@ PROMPT_2 = "Add a total line to the invoice exporter."
 AGENT_2 = "I will round the total line in the exporter before it writes the file."
 ALERT_2 = {
     "reference": "invariant 1",
-    "alert": "The agent plans to round the total line in the exporter, but the vision says no "
+    "alert": "The agent plans to round the total line in the exporter, but invariant 1 says no "
              "code outside the one amount module rounds money.",
     "instead": "Let the one amount module compute and round the total line.",
     "evidence": AGENT_2,
@@ -99,7 +99,7 @@ PROMPT_4 = "Export the invoices as PDF files."
 AGENT_4 = "I will round each line amount in the PDF writer."
 ALERT_4 = {
     "reference": "invariant 1",
-    "alert": "The agent plans to round each line amount in the PDF writer, but the vision says "
+    "alert": "The agent plans to round each line amount in the PDF writer, but invariant 1 says "
              "one module computes every amount.",
     "instead": "Take each rounded line amount from the one amount module.",
     "evidence": AGENT_4,
@@ -146,7 +146,7 @@ L_ALERT = "The agent converts invoice totals to euros in the exporter."
 L_INSTEAD = "Convert amounts only in the one amounts module."
 L_NOTE = ("The agent converts amounts in the exporter. The invariant keeps every computation "
           "of an amount in one module. Move the conversion there.")
-CLOSING = "This is a draft for the owners of VISION.md. Course Keeper does not change the file."
+CLOSING = "This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file."
 
 
 # ---------------------------------------------------------------- the tree
@@ -430,8 +430,8 @@ def refused(run, args, what, needle):
 
 def make_journey(cli):
     def desktop(run):
-        vision_file = Path(run.dir, "scratch/project/VISION.md")
-        seed = vision_file.read_bytes()
+        invariants_file = Path(run.dir, "scratch/project/INVARIANTS.md")
+        seed = invariants_file.read_bytes()
         n = iter(range(1, 100))
 
         report = Path(run.evidence, "doctor-report.txt").read_text()
@@ -776,7 +776,7 @@ def make_journey(cli):
         view = run.command("learn yes", CLOSING, "learn-yes", timeout=90,
                            what="learn yes answers with the draft and its tests")
         plugin = json.loads((REPO / ".claude-plugin/plugin.json").read_text())["version"]
-        for text in ("Draft sentence for VISION.md, invariant 1:", "  " + SENTENCE,
+        for text in ("Draft sentence for INVARIANTS.md, invariant 1:", "  " + SENTENCE,
                      "Test on the turn you corrected: the check alerts with this sentence added.",
                      f"Course Keeper {plugin}."):
             expect(has(view, text), f"learn yes shows {text!r}", text, view)
@@ -784,7 +784,7 @@ def make_journey(cli):
                "learn yes reports the scripted earlier-turn results", "no new alert", view)
         run.wait_store(lambda r: "learn" not in r and r.get("learningSince") is None,
                        "learn yes drops the draft", save="store-learned")
-        expect(vision_file.read_bytes() == seed, "VISION.md is unchanged", "unchanged", "changed")
+        expect(invariants_file.read_bytes() == seed, "INVARIANTS.md is unchanged", "unchanged", "changed")
 
         step(f"{next(n)} the excerpt checks of learn yes hold the reminded prompt as the person's "
              "words, without the reminder, and the reminded turn as a turn of its own")

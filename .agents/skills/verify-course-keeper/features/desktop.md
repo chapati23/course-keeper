@@ -19,7 +19,7 @@ The harness does not start the desktop app. A desktop run is a **stand-in**: the
 
 ## How to get to it (user POV)
 
-- Open a folder in the Code tab of the Claude desktop app, with Course Keeper installed and a `VISION.md` in the project.
+- Open a folder in the Code tab of the Claude desktop app, with Course Keeper installed and an `INVARIANTS.md` in the project.
 - Type a prompt. When the turn breaks a rule, the card appears above the prompt.
 - Click `Tell the agent`, `Details`, `False alarm` or the ✕.
 - Type `/course-keeper` and its sub-commands in the composer.

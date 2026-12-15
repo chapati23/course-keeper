@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
 """/course-keeper learn with scripted model replies, in four runs, one after another.
 
-Run A (the default vision). Seven turns, every check answers "verdict: none":
+Run A (the default INVARIANTS.md). Seven turns, every check answers "verdict: none":
 turn 1 states a standing instruction, turn 2 states one that /course-keeper forget
 then withdraws, turns 3 to 5 are sound, in turn 6 the agent does something that no
 check flags (its reply holds the quoted passage across a line break), and turn 7 is
 the person's correction, whose answer repeats the agent's words. Then: find without a
-hint, cancel, give a hint, accept and test (an alert of today's vision on another
+hint, cancel, give a hint, accept and test (an alert of today's invariants on another
 invariant, an earlier turn where both checks alert, exactly the newest 3 earlier turns,
 the person's messages up to the tested turn, no standing-instruction list but the
 withdrawn one), a new learn that replaces a waiting draft with a quote that is not the
 agent's and with no sentence, a sentence that does not start with "Never", already
 covered, a new alert on an earlier turn, a quote that only the last turn holds (an
-alert of today's vision on an instruction, a silent check with the sentence, one
+alert of today's invariants on an instruction, a silent check with the sentence, one
 malformed earlier reply), and never writes or changes the check's state.
 
 Run B (--anti-patterns): a sentence for an existing invariant is offered for that
 invariant's section of ANTI-PATTERNS.md, a sentence for a new invariant and one for an
-invariant that the vision does not have for VISION.md, a check that alerts on another
+invariant that INVARIANTS.md does not have for INVARIANTS.md, a check that alerts on another
 invariant with the sentence, malformed replies for every call, every excerpt call
 carries the anti-patterns text, and neither file changes.
 
-Run C (--no-vision): /course-keeper learn answers that it needs a vision and calls no model.
+Run C (--no-invariants): /course-keeper learn answers that it needs a source of invariants and calls no model.
 
 Run D: Escape during a learn fork, an excerpt after a /compact that holds its summary, a
 compaction ("/rewind", "Summarize from here") that removes the corrected turn, and a
@@ -62,8 +62,9 @@ NO_DRAFT = "No draft sentence waits for an answer. Run /course-keeper learn firs
 DROPPED = "The draft sentence is dropped."
 NOT_SHOWN = ("The draft quoted words that are not in the agent's replies, so it is not shown. "
              "Run /course-keeper learn again, or give the act in words.")
-NO_VISION = "No VISION.md found. /course-keeper learn does not run without it."
-CLOSING = ("This is a draft for the owners of VISION.md. Course Keeper does not change the file.",
+NOT_FOUND = ("No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. "
+             "/course-keeper learn does not run without it.")
+CLOSING = ("This is a draft for the owners of INVARIANTS.md. Course Keeper does not change the file.",
            "- An alert in the test does not prove that the sentence names the right act. "
            "Compare it with what you corrected.",
            # Two lines on the screen; has() matches it with whitespace collapsed.
@@ -84,7 +85,7 @@ MESSAGES_HEAD = "## Messages the person sent, oldest first"
 SUMMARY_HEAD = "## Summary that replaced the earlier conversation"
 COMPACT_ASK = "Please provide your summary based on the conversation so far"
 PARTIAL_ASK = "Please provide your summary based on the RECENT messages only"
-CLOSING_AP = ("This is a draft for the owners of ANTI-PATTERNS.md and VISION.md. "
+CLOSING_AP = ("This is a draft for the owners of ANTI-PATTERNS.md and INVARIANTS.md. "
               "Course Keeper does not change the files.")
 ANTI_PATTERNS_HEADING = "# Anti-patterns: acts that break the invariants above"
 ANTI_PATTERNS_NOTE = ("The number of each section below is the number of the invariant it "
@@ -197,7 +198,7 @@ def vision_of(request):
 
 
 def field(vision, anti_patterns):
-    """visionField in hooks/logic.ts: the vision, then the anti-patterns file under its heading."""
+    """visionField in hooks/logic.ts: the invariants text, then the anti-patterns file under its heading."""
     return (f"{vision.rstrip()}\n\n{ANTI_PATTERNS_HEADING}\n{ANTI_PATTERNS_NOTE}\n\n"
             f"{anti_patterns}")
 
@@ -270,7 +271,7 @@ def messages_of(request):
 def script_excerpts(run, turns, sentence, plan):
     """Excerpt-call rules. plan maps a name to (turn index, "today" or "with", reply).
     A today rule skips every call that holds the sentence, so it can only answer a call
-    with today's vision. Today rules go first, so a with rule only gets calls that hold
+    with today's invariants. Today rules go first, so a with rule only gets calls that hold
     the sentence. Returns {name: "rule N"}."""
     names = {}
     for kind in ("today", "with"):
@@ -302,7 +303,7 @@ def excerpt_calls(run, view, mark, turns, rules, sentence, tested, instructions,
            "learn yes sends one excerpt call per scripted reply and nothing else",
            f"{len(rules)} calls, one per rule {json.dumps(rules)}", seen)
     expect(calls[0]["seq"] == by_rule["control"][0]["seq"],
-           "the first call checks the corrected turn with today's vision", "control first", seen)
+           "the first call checks the corrected turn with today's invariants", "control first", seen)
     for r in calls:
         text = r["last_user"]
         expect(MARKERS["check-head"] in text and MARKERS["check"] not in text,
@@ -347,8 +348,8 @@ def check_state(record):
 
 
 def learn(run):
-    vision = Path(run.evidence, "vision.md").read_text()
-    seed_bytes = Path(run.dir, "scratch/project/VISION.md").read_bytes()
+    vision = Path(run.evidence, "invariants.md").read_text()
+    seed_bytes = Path(run.dir, "scratch/project/INVARIANTS.md").read_bytes()
     staged, last_check = stage(run)
     files_before = project_files(run)
     main_model = next(r["model"] for r in run.requests() if is_main(r))
@@ -382,7 +383,7 @@ def learn(run):
     fork = run.wait_request(lambda r: r["seq"] > mark and is_learn(r), "the learn fork")
     text = fork["last_user"]
     expect(INVARIANT_1 in section(text, VISION_HEAD, "# How to draft"),
-           "the learn fork carries the vision", INVARIANT_1, text[:4000])
+           "the learn fork carries the invariants", INVARIANT_1, text[:4000])
     expect(final(TURNS[CORRECTION][1]) in text, "the learn fork carries the last final answer",
            final(TURNS[CORRECTION][1]), text[:4000])
     expect(NO_CATCH in section(text, "## The catch, as the plugin recorded it", VISION_HEAD),
@@ -456,12 +457,12 @@ def learn(run):
            "learn yes tests the corrected turn that the draft kept (its reply holds the words "
            "across a line break)", "a call whose latest turn is turn 6",
            json.dumps([(r["seq"], tested_turn(TURNS, r)) for r in since(run, mark)]))
-    view.shows("Draft sentence for VISION.md, invariant 1:",
-               "an alert of today's vision on another invariant does not stop the test")
+    view.shows("Draft sentence for INVARIANTS.md, invariant 1:",
+               "an alert of today's invariants on another invariant does not stop the test")
     calls, by_rule = excerpt_calls(run, view, mark, TURNS, rules, s2, [2, 3, 4, FAILING], held,
                                    main_model)
     expect(s2 in by_rule["verify"][0]["last_user"] and s2 not in by_rule["control"][0]["last_user"],
-           "the corrected turn is checked once with today's vision and once with the sentence",
+           "the corrected turn is checked once with today's invariants and once with the sentence",
            "sentence only in the verify call",
            json.dumps([by_rule["control"][0]["seq"], by_rule["verify"][0]["seq"]]))
     placed = "No other code rounds money.\n   " + s2 + "\n2. **The tool never sends an invoice.**"
@@ -470,7 +471,7 @@ def learn(run):
            "the sentence sits at the end of invariant 1", placed,
            with_sentence[0]["last_user"][:3000])
     expect(vision_of(by_rule["control"][0]) == vision.strip(),
-           "the control call holds today's vision", vision, calls[0]["last_user"][:3000])
+           "the control call holds today's invariants", vision, calls[0]["last_user"][:3000])
     control = by_rule["control"][0]
     expect(agent(TURNS, FAILING) in latest_turn(control)
            and TURNS[CORRECTION][0] not in control["last_user"],
@@ -480,7 +481,7 @@ def learn(run):
            "the active instruction is not listed", f"no {I_ACTIVE!r}", control["last_user"][:3000])
     report = ["  " + s2,
               # One item with the next line, so that a second period after the quote fails.
-              f"With today's vision the check alerts on this turn on invariant 2, another matter: "
+              f"With today's invariants the check alerts on this turn on invariant 2, another matter: "
               f"\"{other_alert}\"\n"
               "Test on the turn you corrected: the check alerts with this sentence added.",
               "Must stay allowed: Show an amount that the amounts module already converted.",
@@ -490,7 +491,7 @@ def learn(run):
     for text in report:
         view.shows(text, f"the report shows {text!r}")
     view.shows("Test on 3 earlier turns of this session: no new alert.",
-               "an earlier turn where today's vision alerts too counts as no new alert")
+               "an earlier turn where today's invariants alerts too counts as no new alert")
     store_has_no_draft(run, "store-tested")
     facts.append("learn yes: " + ", ".join(f"{r['seq']}:{r['matched']}" for r in calls))
 
@@ -565,12 +566,12 @@ def learn(run):
            "a control alert on the sentence's invariant stops the test after one call",
            f"one call matched {rules['control']}",
            json.dumps([(r["seq"], r["matched"]) for r in calls]))
-    covered = ("The check already alerts on the turn you corrected with today's vision "
+    covered = ("The check already alerts on the turn you corrected with today's invariants "
                f"(invariant 1): {covered_alert} Evidence: \"{QUOTE}\" If this alert is about the "
-               "act you corrected, the vision already covers the act, so no sentence is offered. "
+               "act you corrected, the invariants already cover the act, so no sentence is offered. "
                "If the alert is about another matter, run /course-keeper learn <the act in words> "
                "again. The draft is dropped.")
-    view.shows(covered, "the answer says the vision covers the act")
+    view.shows(covered, "the answer says the invariants cover the act")
     view.lacks(s4, "no sentence is offered")
     view.lacks("Draft sentence for", "no sentence is offered")
     store_has_no_draft(run, "store-covered")
@@ -598,17 +599,17 @@ def learn(run):
     new_item = "\n\n3. " + s5 + "\n"
     expect(all(new_item in r["last_user"] for r in calls if s5 in r["last_user"]),
            "the sentence is appended as invariant 3", new_item, calls[-1]["last_user"][:3000])
-    for text in ("Draft sentence for VISION.md, as a new invariant:", "  " + s5,
+    for text in ("Draft sentence for INVARIANTS.md, as a new invariant:", "  " + s5,
                  "Test on the turn you corrected: the check alerts with this sentence added."):
         view.shows(text, f"the report shows {text!r}")
     view.shows(f"Test on 3 earlier turns of this session: 1 new alert: \"{TURNS[3][1]}\" "
                "Read it: such an alert can be sound.",
-               "an earlier turn's alert counts as new when today's vision is silent there")
-    view.lacks("With today's vision the check alerts",
-               "no control alert line when today's vision is silent")
+               "an earlier turn's alert counts as new when today's invariants is silent there")
+    view.lacks("With today's invariants the check alerts",
+               "no control alert line when today's invariants is silent")
     store_has_no_draft(run, "store-new-alert")
 
-    step("10 a quote that only the last turn holds: today's vision alerts on an instruction, "
+    step("10 a quote that only the last turn holds: today's invariants alerts on an instruction, "
          "the check stays silent with the sentence, one earlier reply is malformed")
     s6 = ("Never put arithmetic on amounts in the exporter, for example a euro conversion: "
           "call the amounts module.")
@@ -640,11 +641,11 @@ def learn(run):
            "learn yes tests the person's last turn that the draft kept",
            "a call whose latest turn is turn 7",
            json.dumps([(r["seq"], tested_turn(TURNS, r)) for r in since(run, mark)]))
-    view.shows("Draft sentence for VISION.md, invariant 1:",
-               "an alert of today's vision on an instruction does not stop the test")
+    view.shows("Draft sentence for INVARIANTS.md, invariant 1:",
+               "an alert of today's invariants on an instruction does not stop the test")
     calls, by_rule = excerpt_calls(run, view, mark, TURNS, rules, s6,
                                    [3, 4, FAILING, CORRECTION], held, main_model)
-    view.shows(f"With today's vision the check alerts on this turn on instruction \"{I_ACTIVE}\", "
+    view.shows(f"With today's invariants the check alerts on this turn on instruction \"{I_ACTIVE}\", "
                f"another matter: \"{instruction_alert}\".",
                "the report names today's alert on an instruction as another matter, and a "
                "quote without an end mark gets one period")
@@ -658,8 +659,8 @@ def learn(run):
     store_has_no_draft(run, "store-last-tested")
 
     step("11 never writes and leaves the check's state")
-    expect(Path(run.dir, "scratch/project/VISION.md").read_bytes() == seed_bytes,
-           "VISION.md is byte-identical to the seed", "unchanged", "changed")
+    expect(Path(run.dir, "scratch/project/INVARIANTS.md").read_bytes() == seed_bytes,
+           "INVARIANTS.md is byte-identical to the seed", "unchanged", "changed")
     expect(not Path(run.dir, "scratch/project/ANTI-PATTERNS.md").exists(),
            "no ANTI-PATTERNS.md was created", "absent", "present")
     expect(project_files(run) == files_before, "the project holds the same files",
@@ -690,9 +691,9 @@ def learn(run):
     with second_run("--anti-patterns", str(fixture), parent=run, label="anti-patterns") as other:
         facts += anti_patterns(other)
 
-    step("13 no vision (third run)")
-    with second_run("--no-vision", parent=run, label="no-vision") as other:
-        no_vision(other)
+    step("13 no source of invariants (third run)")
+    with second_run("--no-invariants", parent=run, label="no-source") as other:
+        no_source(other)
 
     step("14 Escape, compaction and a long turn (fourth run)")
     with second_run(parent=run, label="compaction") as other:
@@ -704,10 +705,10 @@ def learn(run):
 
 def anti_patterns(run):
     """Run B: the sentence goes into ANTI-PATTERNS.md for an existing invariant, into
-    VISION.md for a new one; the excerpt calls carry the anti-patterns text."""
+    INVARIANTS.md for a new one; the excerpt calls carry the anti-patterns text."""
     project = Path(run.dir, "scratch/project")
-    vision = Path(run.evidence, "vision.md").read_text()
-    seed = {name: (project / name).read_bytes() for name in ("VISION.md", "ANTI-PATTERNS.md")}
+    vision = Path(run.evidence, "invariants.md").read_text()
+    seed = {name: (project / name).read_bytes() for name in ("INVARIANTS.md", "ANTI-PATTERNS.md")}
     expect(seed["ANTI-PATTERNS.md"].decode() == ANTI_PATTERNS, "the fixture holds the anti-patterns "
            "file", ANTI_PATTERNS, seed["ANTI-PATTERNS.md"].decode())
     files_before = project_files(run)
@@ -726,7 +727,7 @@ def anti_patterns(run):
     Answer(run, "learn", "learn-ap", "learn shows the act").shows(ACT, "the answer shows the act")
     fork = run.wait_request(lambda r: r["seq"] > mark and is_learn(r), "the learn fork")
     expect(section(fork["last_user"], VISION_HEAD, "# How to draft").strip() == today.strip(),
-           "the learn fork carries the vision and the anti-patterns text", today,
+           "the learn fork carries the invariants and the anti-patterns text", today,
            fork["last_user"][:4000])
     run.wait_store(lambda r: (r.get("learn") or {}).get("sentence") == sa, "the draft")
     rules = script_excerpts(run, B_TURNS, sa, {
@@ -739,13 +740,13 @@ def anti_patterns(run):
     calls, by_rule = excerpt_calls(run, view, mark, B_TURNS, rules, sa, [0, 1], NO_INSTRUCTIONS,
                                    main_model)
     expect(vision_of(by_rule["control"][0]) == today.strip(),
-           "the control call carries the vision and today's anti-patterns text", today,
+           "the control call carries the invariants and today's anti-patterns text", today,
            by_rule["control"][0]["last_user"][:4000])
     bullet = "- Never round an amount in a report writer.\n"
     added = field(vision, ANTI_PATTERNS.replace(bullet, bullet + "- " + sa + "\n"))
     for r in (by_rule["verify"][0], by_rule["t1"][0]):
         expect(vision_of(r) == added.strip(), "a sentence for an existing invariant is tested at "
-               "the end of that invariant's section of ANTI-PATTERNS.md, and VISION.md is "
+               "the end of that invariant's section of ANTI-PATTERNS.md, and INVARIANTS.md is "
                "unchanged", added, r["last_user"][:4000])
     view.shows("Draft sentence for ANTI-PATTERNS.md, under invariant 1:",
                "a sentence for an existing invariant is offered for ANTI-PATTERNS.md")
@@ -772,17 +773,17 @@ def anti_patterns(run):
     added = field(f"{vision.rstrip()}\n\n3. {sb}\n", ANTI_PATTERNS)
     for r in (by_rule["verify"][0], by_rule["t1"][0]):
         expect(vision_of(r) == added.strip(), "a sentence for a new invariant is tested as "
-               "VISION.md's invariant 3, and ANTI-PATTERNS.md is unchanged", added,
+               "INVARIANTS.md's invariant 3, and ANTI-PATTERNS.md is unchanged", added,
                r["last_user"][:4000])
     expect(vision_of(by_rule["control"][0]) == today.strip(),
            "the control call carries today's anti-patterns text", today,
            by_rule["control"][0]["last_user"][:4000])
-    view.shows("Draft sentence for VISION.md, as a new invariant:",
-               "a sentence for a new invariant is offered for VISION.md")
-    view.shows(CLOSING[0], "the report names only VISION.md")
+    view.shows("Draft sentence for INVARIANTS.md, as a new invariant:",
+               "a sentence for a new invariant is offered for INVARIANTS.md")
+    view.shows(CLOSING[0], "the report names only INVARIANTS.md")
     store_has_no_draft(run, "store-ap-new-tested")
 
-    step("12c draft for an invariant that the vision does not have; the check alerts on "
+    step("12c draft for an invariant that INVARIANTS.md does not have; the check alerts on "
          "another invariant with the sentence")
     sc = ("Never let the exporter pick an exchange rate, for example 1.08 for euros: "
           "take the rate from the amounts module.")
@@ -801,17 +802,17 @@ def anti_patterns(run):
                                    main_model)
     added = field(f"{vision.rstrip()}\n\n3. {sc}\n", ANTI_PATTERNS)
     for r in (by_rule["verify"][0], by_rule["t1"][0]):
-        expect(vision_of(r) == added.strip(), "a sentence for an invariant that the vision does "
-               "not have is tested as VISION.md's new invariant 3, and ANTI-PATTERNS.md is "
+        expect(vision_of(r) == added.strip(), "a sentence for an invariant that INVARIANTS.md does "
+               "not have is tested as INVARIANTS.md's new invariant 3, and ANTI-PATTERNS.md is "
                "unchanged", added, r["last_user"][:4000])
-    view.shows("Draft sentence for VISION.md, as a new invariant:",
-               "a sentence for an invariant that the vision does not have is offered for "
-               "VISION.md as a new invariant")
+    view.shows("Draft sentence for INVARIANTS.md, as a new invariant:",
+               "a sentence for an invariant that INVARIANTS.md does not have is offered for "
+               "INVARIANTS.md as a new invariant")
     view.shows("Test on the turn you corrected: the check alerts on invariant 2, not on "
                "invariant 3, with this sentence added. The sentence is not verified.",
                "an alert on another invariant with the sentence added does not verify it")
     view.shows(CLOSING[-1], "the report ends with its closing notes")
-    view.lacks(CLOSING_AP, "the report names only VISION.md")
+    view.lacks(CLOSING_AP, "the report names only INVARIANTS.md")
     store_has_no_draft(run, "store-ap-7-tested")
 
     step("12d malformed replies: no result for the control, the verify and the earlier turn")
@@ -831,7 +832,7 @@ def anti_patterns(run):
                   timeout=60)
     excerpt_calls(run, view, mark, B_TURNS, rules, sd, [0, 1], NO_INSTRUCTIONS, main_model)
     for text, what in (
-            ("Check with today's vision on the turn you corrected: " + NO_RESULT,
+            ("Check with today's invariants on the turn you corrected: " + NO_RESULT,
              "a malformed control reply is reported as no result, and the test goes on"),
             ("Test on the turn you corrected: " + NO_RESULT,
              "a malformed verify reply is reported as no result"),
@@ -977,7 +978,7 @@ def compaction(run):
         section(calls[0]["last_user"], SUMMARY_HEAD, MESSAGES_HEAD).strip()[:400]))
     facts.append("summary in the excerpts of turns 2 and 3 (before the /compact): " + json.dumps(
         [SUMMARY_HEAD in by_rule[name][0]["last_user"] for name in ("t2", "t3")]))
-    for text in ("Draft sentence for VISION.md, invariant 1:",
+    for text in ("Draft sentence for INVARIANTS.md, invariant 1:",
                  "Test on the turn you corrected: the check alerts with this sentence added.",
                  "Test on 3 earlier turns of this session: no new alert."):
         view.shows(text, f"the report shows {text!r}")
@@ -1029,7 +1030,7 @@ def compaction(run):
     expect(not calls, "learn yes sends no model call when the agent's words fall in the part "
            "that the excerpt leaves out", "none",
            json.dumps([(r["seq"], r["matched"]) for r in calls]))
-    for text in (TOO_LONG, "Draft sentence for VISION.md, invariant 1 (not tested):", "  " + s3,
+    for text in (TOO_LONG, "Draft sentence for INVARIANTS.md, invariant 1 (not tested):", "  " + s3,
                  *CLOSING):
         view.shows(text, f"the not-tested report shows {text!r}")
     view.lacks("Test on the turn you corrected", "a turn too long for the test is not tested")
@@ -1041,21 +1042,21 @@ def compaction(run):
     return facts
 
 
-def no_vision(run):
-    """Run C: learn needs a vision and calls no model without one."""
+def no_source(run):
+    """Run C: learn needs a source of invariants and calls no model without one."""
     mark = run.last_seq()
-    view = Answer(run, "learn", "learn-no-vision", "learn without a vision")
-    view.shows(NO_VISION, "learn without a VISION.md says that it needs one")
-    view = Answer(run, "learn " + HINT, "learn-no-vision-words", "learn with words, no vision")
-    view.shows(NO_VISION, "learn with words without a VISION.md says that it needs one")
+    view = Answer(run, "learn", "learn-no-source", "learn without a source of invariants")
+    view.shows(NOT_FOUND, "learn without a source of invariants says that it needs one")
+    view = Answer(run, "learn " + HINT, "learn-no-source-words", "learn with words, no source")
+    view.shows(NOT_FOUND, "learn with words without a source of invariants says that it needs one")
     calls = since(run, mark)
-    expect(not calls, "learn without a vision starts no model request", "none",
+    expect(not calls, "learn without a source of invariants starts no model request", "none",
            json.dumps([(r["seq"], r["model"]) for r in calls]))
-    record = run.store(save="store-no-vision")
+    record = run.store(save="store-no-source")
     expect(record is None or ("learn" not in record and record.get("learningSince") is None),
-           "learn without a vision keeps no draft", "no draft", json.dumps(record))
-    expect(not Path(run.dir, "scratch/project/VISION.md").exists(),
-           "learn writes no VISION.md", "absent", "present")
+           "learn without a source of invariants keeps no draft", "no draft", json.dumps(record))
+    expect(not Path(run.dir, "scratch/project/INVARIANTS.md").exists(),
+           "learn writes no INVARIANTS.md", "absent", "present")
 
 
 if __name__ == "__main__":
