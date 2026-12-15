@@ -58,7 +58,7 @@ You need Claude Code 2.1.323 or later. Check with `claude --version` in a shell,
 
    Two other places work too:
 
-   - **An `INVARIANTS.md` file** at the root, for a project that wants the list in its own file. It wins over a mark. Course Keeper does not show this file to the agent.
+   - **An `INVARIANTS.md` file** at the root, for a project that wants the list in its own file. It wins over a mark. Course Keeper does not show this file to the agent. A project that uses another name, such as `VISION.md`, names it in a line of its `AGENTS.md`: `<!-- course-keeper: invariants = VISION.md -->`.
    - **A marked part in your user `CLAUDE.md`** (`~/.claude/CLAUDE.md`), with the same mark, for invariants that hold in every project. Such a mark turns the checks on in every project: each turn there costs one check, and each prompt you type one small `haiku` call (see [Cost and privacy](#cost-and-privacy)).
 
 3. Ask the agent anything in that repository. When it has answered, run `/course-keeper`. The line `Last check: …, verdict: none.` means that the check ran and found no deviation. From then on, you see an alert only when a turn breaks a rule.
@@ -133,7 +133,7 @@ The commands work the same in the terminal and in the desktop app.
 ## Turn it off
 
 - Checks for one session: `/course-keeper off`.
-- A project's invariants: remove or rename `INVARIANTS.md`, and remove the mark from `AGENTS.md` and `CLAUDE.md`.
+- A project's invariants: remove or rename `INVARIANTS.md`, and remove the mark and the line that names an invariants file from `AGENTS.md` and `CLAUDE.md`.
 - Your own invariants: remove the mark from your user `CLAUDE.md`. This stops them in every project. No setting turns them off for one project only.
 - Everything everywhere: `claude plugin disable course-keeper`, or `claude plugin uninstall course-keeper`. In the desktop app, use **Plugins** (or **Customize**) in the sidebar.
 

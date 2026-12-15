@@ -1107,6 +1107,48 @@ export function antiPatternsDirective(
   return name !== '' && isMarkdownOutsideHidden(name) ? { kind: 'named', name } : { kind: 'refused' }
 }
 
+const INVARIANTS_FILE_START = /^ {0,3}<!--[ \t]*course-keeper:[ \t]*invariants[ \t]*=/i
+
+/** The name in a line that is the invariants file comment alone; undefined for any other line. */
+function namedInLine(line: string): string | undefined {
+  const start = INVARIANTS_FILE_START.exec(line)?.[0]
+  const end = line.indexOf('-->')
+  if (start === undefined || end < start.length || line.slice(end + 3).trim() !== '') return undefined
+
+  return line.slice(start.length, end).trim()
+}
+
+/**
+ * The invariants file that a project's AGENTS.md or CLAUDE.md names, in one
+ * HTML comment alone on its line, such as
+ * `<!-- course-keeper: invariants = VISION.md -->`. The line can stand
+ * anywhere in the file, as the mark line can, but not inside a fenced code
+ * block. Only the first such line counts. The name must pass `fileName` and
+ * `isMarkdownOutsideHidden`; otherwise the line is `refused` and names no
+ * file. Undefined: no such line.
+ */
+export function invariantsFileLine(
+  text: string,
+): { kind: 'named'; name: string } | { kind: 'refused' } | undefined {
+  // A byte order mark before the first line does not count.
+  const lines = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).split('\n').map(line => line.replace(/\r$/, ''))
+  const fenced = fencedLines(lines, true)
+  const at = lines.findIndex((line, i) => !fenced[i] && namedInLine(line) !== undefined)
+  if (at === -1) return undefined
+  const name = fileName(namedInLine(lines[at] ?? ''), '')
+
+  return name !== '' && isMarkdownOutsideHidden(name) ? { kind: 'named', name } : { kind: 'refused' }
+}
+
+/**
+ * What became of the line that names the invariants file: the instruction
+ * file `file` that holds it, the name it gives, and `state`: `read` when
+ * that file is the vision, `missing` when it was not found, could not be
+ * read, or leads to a file that may not be read, `refused` when the line
+ * names no file that may be read.
+ */
+export type NamedInvariants = { file: string; name?: string; state: 'read' | 'missing' | 'refused' }
+
 /**
  * Where the anti-patterns file of a project comes from, when the vision has
  * a directive: `read` when the named file was read, `missing` when it was
@@ -1136,7 +1178,8 @@ export function hasNumberedItems(vision: string): boolean {
  * The text `/course-keeper` prints. With `visionText` and an anti-patterns
  * file, a vision without numbered items gets a line that says the file needs them.
  * Without a vision, it points to /course-keeper init unless `canInit` is false
- * (the project root is not known, so init cannot run).
+ * (the project root is not known, so init cannot run). `namedInvariants` adds
+ * what became of the line that names the invariants file.
  */
 export function statusText(
   record: CourseKeeperSession,
@@ -1147,6 +1190,7 @@ export function statusText(
   visionText?: string,
   personalPath?: string,
   canInit = true,
+  namedInvariants?: NamedInvariants,
 ): string {
   const named = ` (named in ${names.vision})`
   const unnumbered =
@@ -1177,11 +1221,25 @@ export function statusText(
                 ]
               : []),
           ]
+  const namedLines =
+    namedInvariants?.state === 'missing'
+      ? [
+          `${namedInvariants.name ?? ''}: not found or not readable (named in ${namedInvariants.file}). ` +
+            'Course Keeper looked in the other places.',
+        ]
+      : namedInvariants?.state === 'refused'
+        ? [
+            `<!-- course-keeper: invariants = … --> in ${namedInvariants.file} is not used: ` +
+              'it must name a Markdown file in the project, outside hidden folders.',
+          ]
+        : []
+  const namedIn = namedInvariants?.state === 'read' ? ` (named in ${namedInvariants.file})` : ''
   const lines = [
     ...(visionPath === undefined
       ? [`No ${names.vision} found, so no checks run.`, ...(canInit ? [INIT_POINTER] : [])]
-      : [`${visionAtStart(names)}: ${visionPath}`]),
+      : [`${visionAtStart(names)}: ${visionPath}${namedIn}`]),
     ...(personalPath === undefined ? [] : [`${visionAtStart(personalNames(names))}: ${personalPath}`]),
+    ...namedLines,
     ...antiPatternsLines,
     `Checks: ${record.isOff ? 'off' : 'on'} for this session.`,
     '',
@@ -2037,18 +2095,37 @@ export function fencedLines(lines: readonly string[], anyIndent = false): boolea
   return scanFences(lines, anyIndent).fenced
 }
 
+/** The width of a run of spaces, tabs and list markers; a tab runs to the next multiple of four. */
+function columnsOf(text: string): number {
+  let columns = 0
+  for (const c of text) columns += c === '\t' ? 4 - (columns % 4) : 1
+
+  return columns
+}
+
 /**
  * `fencedLines`, and `isOpen`: true when a block is still open after the
- * last line.
+ * last line, so that text added at the left margin would land in it. With
+ * `anyIndent`, a block can also open right after list markers (`- \`\`\``).
+ * Such a block ends with its list item: at the next line that is not empty
+ * and is indented less than the item's text. A line of inline code that
+ * starts with three backticks opens no block there.
  */
 export function scanFences(lines: readonly string[], anyIndent = false): { fenced: boolean[]; isOpen: boolean } {
   let fence: string | undefined
-  const opening = anyIndent ? /^[ \t]*(`{3,}|~{3,})/ : /^ {0,3}(`{3,}|~{3,})/
+  // The column of the text of the list item that the open block stands in; 0 outside a list item.
+  let itemColumn = 0
+  const opening = anyIndent ? /^([ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})/ : /^( {0,3})(`{3,}|~{3,})/
   const fenced = lines.map(line => {
-    const marker = opening.exec(line)?.[1]
+    const [start = '', before = '', marker] = opening.exec(line) ?? []
+    if (fence !== undefined && line.trim() !== '' && columnsOf(/^[ \t]*/.exec(line)?.[0] ?? '') < itemColumn) {
+      fence = undefined
+    }
     if (fence === undefined) {
       if (marker === undefined) return false
+      if (anyIndent && marker.startsWith('`') && line.includes('`', start.length)) return false
       fence = marker
+      itemColumn = before.trim() === '' ? 0 : columnsOf(before)
 
       return true
     }
@@ -2064,7 +2141,7 @@ export function scanFences(lines: readonly string[], anyIndent = false): { fence
     return true
   })
 
-  return { fenced, isOpen: fence !== undefined }
+  return { fenced, isOpen: fence !== undefined && itemColumn === 0 }
 }
 
 /**

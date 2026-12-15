@@ -2434,6 +2434,127 @@ test('an invariants file wins over a marked part', async ($, on) => {
   expect(forks[0]).not.toContain('Every price is in cents.')
 })
 
+const NAME_LINE = '<!-- course-keeper: invariants = VISION.md -->'
+
+test('the file that AGENTS.md names is the vision, over INVARIANTS.md and a marked part, and the texts name it', async ($, on) => {
+  const { forks, files } = world(on, learnFork(), 'none', { messages: () => ROWS })
+  files['/work/repo/VISION.md'] = '# North star\n\n1. One solver decides.\n'
+  files['/work/repo/AGENTS.md'] = `${AGENTS}\n${NAME_LINE}\n`
+
+  expect((await status($)).split('\n').slice(0, 2)).toEqual(['VISION.md: /work/repo/VISION.md (named in AGENTS.md)', 'Checks: on for this session.'])
+  await command($, 'check')
+  expect(forks[0]).toContain('Vision:\n# North star\n\n1. One solver decides.\n')
+  expect(forks[0]).not.toContain('# Example')
+  expect(forks[0]).not.toContain('Every price is in cents.')
+  // The learn step drafts for the named file, and init takes it as the project's source.
+  await command($, 'learn')
+  expect(forks[1]).toContain('1. One solver decides.')
+  expect(await command($, 'init')).toContain('This project already has invariants: VISION.md at /work/repo/VISION.md.')
+})
+
+test('the line of AGENTS.md wins over that of CLAUDE.md, which counts when AGENTS.md has none', async ($, on) => {
+  const { files } = world(on, () => 'verdict: none')
+  files['/work/repo/VISION.md'] = '1. One solver decides.\n'
+  files['/work/repo/docs/rules.md'] = '1. Another rule.\n'
+  files['/work/repo/CLAUDE.md'] = '<!-- course-keeper: invariants = docs/rules.md -->\n'
+  expect((await status($)).split('\n')[0]).toBe('docs/rules.md: /work/repo/docs/rules.md (named in CLAUDE.md)')
+  files['/work/repo/AGENTS.md'] = `${NAME_LINE}\n`
+  expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md (named in AGENTS.md)')
+})
+
+test(
+  'the line of the project wins over the setting',
+  { options: { invariantsFile: 'docs/course.md' } },
+  async ($, on) => {
+    const { files } = world(on, () => 'verdict: none')
+    files['/work/repo/docs/course.md'] = '1. From the setting.\n'
+    files['/work/repo/VISION.md'] = '1. One solver decides.\n'
+    expect((await status($)).split('\n')[0]).toBe('docs/course.md: /work/repo/docs/course.md')
+    files['/work/repo/AGENTS.md'] = `${NAME_LINE}\n`
+    expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md (named in AGENTS.md)')
+  },
+)
+
+test('a named file that is missing gives way to the other places, and the status says so', async ($, on) => {
+  const { forks, files, unreadable } = world(on, () => 'verdict: none')
+  files['/work/repo/AGENTS.md'] = `${NAME_LINE}\n`
+  const missing = 'VISION.md: not found or not readable (named in AGENTS.md). Course Keeper looked in the other places.'
+
+  expect((await status($)).split('\n').slice(0, 2)).toEqual(['INVARIANTS.md: /work/repo/INVARIANTS.md', missing])
+  await command($, 'check')
+  expect(forks[0]).toContain('Vision:\n# Example\n')
+
+  // Also when the file exists but cannot be read.
+  files['/work/repo/VISION.md'] = '1. One solver decides.\n'
+  unreadable.add('/work/repo/VISION.md')
+  expect((await status($)).split('\n').slice(0, 2)).toEqual(['INVARIANTS.md: /work/repo/INVARIANTS.md', missing])
+
+  // With no other place, no check runs, and the status still names the missing file.
+  delete files['/work/repo/INVARIANTS.md']
+  const text = await status($)
+  expect(text.split('\n')[0]).toBe(`No ${NOT_FOUND} found, so no checks run.`)
+  expect(text).toContain(`${missing}\nChecks:`)
+  await command($, 'check')
+  expect(forks).toHaveLength(1)
+})
+
+test('the line on a named file that is not used follows the personal part, and init says that it does not write that file', async ($, on) => {
+  const { files } = world(on, () => 'verdict: none', 'none', {
+    env: { HOME: '/home/p' },
+    complete: () => 'result: draft\n\nlead: Tests run.\nsentence: Never skip the tests.\nsource: /work/repo/AGENTS.md\nquote: "Never skip the unit tests."\n',
+  })
+  files['/home/p/.claude/CLAUDE.md'] = `${MARK}\n1. Mine.\n`
+  files['/work/repo/AGENTS.md'] = `Never skip the unit tests.\n\n${NAME_LINE}\n`
+  expect((await status($)).split('\n').slice(0, 3)).toEqual([
+    'INVARIANTS.md: /work/repo/INVARIANTS.md',
+    'The marked part of your user CLAUDE.md: /home/p/.claude/CLAUDE.md',
+    'VISION.md: not found or not readable (named in AGENTS.md). Course Keeper looked in the other places.',
+  ])
+  delete files['/work/repo/INVARIANTS.md']
+  expect(await command($, 'init')).toContain(
+    'AGENTS.md names an invariants file that Course Keeper cannot use (VISION.md). init does not write that file.',
+  )
+})
+
+test('the status describes one lookup: a named file that appears during it does not mark another source as named', async ($, on) => {
+  let seen = 0
+  const held: { files?: Record<string, string> } = {}
+  const { files } = world(on, () => 'verdict: none', 'none', {
+    spy: (op, path) => {
+      // Right after the first look for the named file, the file appears.
+      if (op === 'stat' && path === '/work/repo/INVARIANTS.md' && seen++ === 0 && held.files) held.files['/work/repo/VISION.md'] = '1. Late.\n'
+    },
+  })
+  held.files = files
+  files['/work/repo/AGENTS.md'] = `${NAME_LINE}\n`
+  expect((await status($)).split('\n').slice(0, 2)).toEqual([
+    'INVARIANTS.md: /work/repo/INVARIANTS.md',
+    'VISION.md: not found or not readable (named in AGENTS.md). Course Keeper looked in the other places.',
+  ])
+  expect((await status($)).split('\n')[0]).toBe('VISION.md: /work/repo/VISION.md (named in AGENTS.md)')
+})
+
+test('a named file that is no Markdown file in the project, outside hidden folders, is not read', async ($, on) => {
+  const { forks, files, links } = world(on, () => 'verdict: none')
+  files['/work/repo/.env'] = 'TOKEN=secret\n'
+  files['/elsewhere/VISION.md'] = '# Secret rules\n'
+  files['/work/repo/AGENTS.md'] = '<!-- course-keeper: invariants = .env -->\n'
+  const lines = async () => (await status($)).split('\n').slice(0, 2)
+
+  expect(await lines()).toEqual([
+    'INVARIANTS.md: /work/repo/INVARIANTS.md',
+    '<!-- course-keeper: invariants = … --> in AGENTS.md is not used: it must name a Markdown file in the project, outside hidden folders.',
+  ])
+  files['/work/repo/AGENTS.md'] = `${NAME_LINE}\n`
+  for (const to of ['/work/repo/.env', '/elsewhere/VISION.md']) {
+    links['/work/repo/VISION.md'] = to
+    expect((await lines())[1]).toContain('VISION.md: not found or not readable (named in AGENTS.md).')
+    await command($, 'check')
+  }
+  expect(forks).toHaveLength(2)
+  expect(forks.join('\n')).not.toMatch(/secret/i)
+})
+
 test('the marked part of AGENTS.md wins over that of CLAUDE.md, which is read when AGENTS.md has no mark', async ($, on) => {
   const { forks, files } = world(on, () => 'verdict: none')
   delete files['/work/repo/INVARIANTS.md']
