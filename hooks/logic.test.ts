@@ -2644,7 +2644,7 @@ describe('/course-keeper init', () => {
     expect(appendInvariants('# Agents', [ITEM])).toEqual({ text: `# Agents\n\n## Invariants\n\n${MARK}\n\n${list}` })
     // CRLF stays CRLF.
     const crlf = appendInvariants('# Agents\r\nRun.\r\n', [ITEM])
-    expect(crlf).toEqual({ text: `# Agents\r\nRun.\r\n\r\n## Invariants\r\n\r\n${MARK}\r\n\r\n${list.replace('\n', '\r\n')}` })
+    expect(crlf).toEqual({ text: `# Agents\r\nRun.\r\n\r\n## Invariants\r\n\r\n${MARK}\r\n\r\n${list.replaceAll('\n', '\r\n')}` })
     // A new file holds the section alone.
     expect(appendInvariants(undefined, [ITEM])).toEqual({ text: `## Invariants\n\n${MARK}\n\n${list}` })
     for (const text of ['# A\n', '# Agents', undefined]) {
