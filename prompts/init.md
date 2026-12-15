@@ -44,7 +44,10 @@ Work through these steps before you reply.
 
 1. **Find rules that a conversation can show broken.** Keep a rule only when an act or a decision of
    the agent breaks it: a command it runs, a change it makes, a plan it states, a recommendation it
-   gives, a choice it hands to the person.
+   gives, a choice it hands to the person. The source itself must state the rule: it tells someone to
+   do, not to do or to ask for something. Never make a rule out of a fact, also when a rule seems to
+   follow from it. For example, "The search API allows 100 requests per minute" is a fact, so do not
+   draft "Never call the search API in a loop" from it.
 2. **Prefer rules from feedback memory notes.** Each one comes from a real correction.
 3. **Leave out these rules:**
    - taste and style: wording, tone, formatting, names;
