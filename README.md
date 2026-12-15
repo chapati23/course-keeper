@@ -35,7 +35,15 @@ You need Claude Code 2.1.323 or later. Check with `claude --version` in a shell,
    2. Enter `chapati23/course-keeper` and click **Sync**.
    3. Click **+** next to the prompt box, then **Add plugins**. If the menu shows **Plugins** instead, choose **Plugins** › **Browse plugins**, or **Manage plugins** when **Browse plugins** is missing. Select Course Keeper and choose a scope.
 
-2. Mark a list of rules in the `AGENTS.md` (or `CLAUDE.md`) at the root of your repository, one rule per number:
+2. Run `/course-keeper init` in a session in your repository. Course Keeper drafts at most 10 invariants and writes nothing yet:
+
+   - It reads the `AGENTS.md` and `CLAUDE.md` at the root, your user `CLAUDE.md` and Claude Code's feedback memory notes of the project. One call on the session's model drafts the list. In a small test on nine example projects, it found 58 of 60 key rules and made up none.
+   - It shows each invariant with its source and a quote of at least 4 words, and marks the items that come from private places (memory notes, your user `CLAUDE.md`). An item marked as a project rule can still hold wording from a private source: read each item.
+   - It names the full path that `init yes` writes. In a session in another git worktree, that file is in the main working tree: move the change to a branch if that tree must stay clean.
+   - `/course-keeper init drop <n>` removes items. `/course-keeper init cancel` drops the draft.
+   - `/course-keeper init yes` appends the list under a new heading to the root `AGENTS.md` (else `CLAUDE.md`, else a new `AGENTS.md`). It changes no other text and commits nothing: read the change and commit it yourself.
+
+   Or write the list by hand: mark a list of rules in the `AGENTS.md` (or `CLAUDE.md`) at the root of your repository, one rule per number. `/course-keeper init yes` writes the same form:
 
    ```markdown
    ## Invariants
@@ -55,7 +63,7 @@ You need Claude Code 2.1.323 or later. Check with `claude --version` in a shell,
 
 3. Ask the agent anything in that repository. When it has answered, run `/course-keeper`. The line `Last check: …, verdict: none.` means that the check ran and found no deviation. From then on, you see an alert only when a turn breaks a rule.
 
-Without any of these three sources, Course Keeper does nothing in that project and sends nothing.
+Without any of these three sources, Course Keeper does nothing in that project on its own and sends nothing. Only `/course-keeper init`, when you run it, sends one request.
 
 ## Why try it
 
@@ -103,12 +111,14 @@ The commands work the same in the terminal and in the desktop app.
 | `/course-keeper off`, `on` | Switches the checks for this session. |
 | `/course-keeper forget <n>` | Removes standing instruction n. |
 | `/course-keeper learn` | Drafts a rule after you corrected the agent, and tests it on this session. |
+| `/course-keeper init` | Drafts the first invariants of a project without any, from its instruction files and memory notes. `init yes` writes them. |
 
 ## Cost and privacy
 
 - Each check is one call on the session's own model, billed to your credentials. It reuses the session's prompt cache while that cache entry is still live.
 - Each prompt you type, if it has at least 12 characters and is not a slash command, costs one small `haiku` call that looks for standing instructions.
-- Course Keeper keeps the standing instructions and alerts of the last 20 sessions in a file under your Claude Code configuration directory. It never writes `INVARIANTS.md`, `AGENTS.md`, `CLAUDE.md` or `ANTI-PATTERNS.md`.
+- Course Keeper keeps the standing instructions and alerts of the last 20 sessions in a file under your Claude Code configuration directory. It never writes `INVARIANTS.md` or `ANTI-PATTERNS.md`. It writes `AGENTS.md` or `CLAUDE.md` only after you enter `/course-keeper init yes`, and then it only appends one section.
+- `/course-keeper init` costs one call on the session's own model. It sends the root `AGENTS.md` and `CLAUDE.md`, your user `CLAUDE.md` and the project's feedback memory notes, at most 60,000 characters in all.
 
 [Reference](docs/reference.md) lists exactly what each call sends, the settings and the alert's layout.
 

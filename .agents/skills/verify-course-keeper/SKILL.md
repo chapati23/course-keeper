@@ -1,6 +1,6 @@
 ---
 name: verify-course-keeper
-description: "Drive the Course Keeper plugin in an isolated Claude Code session with scripted model replies, in the terminal and through a stand-in for the Claude desktop app. Use it to prove a change to the /course-keeper command, the alert row or desktop card and their buttons, standing instructions, the learn step or the sources of the invariants, and to capture evidence."
+description: "Drive the Course Keeper plugin in an isolated Claude Code session with scripted model replies, in the terminal and through a stand-in for the Claude desktop app. Use it to prove a change to the /course-keeper command, the alert row or desktop card and their buttons, standing instructions, the learn step, the init step or the sources of the invariants, and to capture evidence."
 ---
 
 # Verify Course Keeper
@@ -29,7 +29,7 @@ CLAUDE_BIN=/absolute/path/to/claude .agents/skills/verify-course-keeper/journeys
 .agents/skills/verify-course-keeper/journeys/desktop
 ```
 
-The last line is `PASS <evidence directory>`, or the journey exits non-zero and prints `FAIL`, the promise that broke, what it expected, what it saw, and the evidence directory. The journeys are `session`, `alerts`, `instructions`, `learn`, `sources` (terminal) and `desktop`; [the feature map](features/README.md) says what each one proves.
+The last line is `PASS <evidence directory>`, or the journey exits non-zero and prints `FAIL`, the promise that broke, what it expected, what it saw, and the evidence directory. The journeys are `session`, `alerts`, `instructions`, `learn`, `sources`, `init` (terminal) and `desktop`; [the feature map](features/README.md) says what each one proves.
 
 To drive by hand, start a run and keep the two paths that it prints:
 
@@ -94,7 +94,7 @@ Type what a person types, script what the model answers, and read the result. Us
 
 Stable handles:
 
-- Commands: `/course-keeper`, `/course-keeper check`, `/course-keeper off`, `/course-keeper on`, `/course-keeper forget <n>`, `/course-keeper learn`, `/course-keeper learn <words>`, `/course-keeper learn yes`, `/course-keeper learn cancel`.
+- Commands: `/course-keeper`, `/course-keeper check`, `/course-keeper off`, `/course-keeper on`, `/course-keeper forget <n>`, `/course-keeper learn`, `/course-keeper learn <words>`, `/course-keeper learn yes`, `/course-keeper learn cancel`, `/course-keeper init`, `/course-keeper init drop <n>`, `/course-keeper init yes`, `/course-keeper init cancel`.
 - Terminal row buttons: `1: Tell the agent`, `2: Details`, `3: False alarm` (then `3: Confirm false alarm`), `4: Dismiss`.
 - Desktop card buttons: `Tell the agent`, `Details` (then `Hide details`), `False alarm` (then `Confirm false alarm`), and the ✕.
 - A command answer starts with `course-keeper:` under the echo `❯ /course-keeper …`. An agent answer starts with `⏺`.
@@ -108,6 +108,7 @@ How to script the model. The plugin's own requests carry stable text in the last
 | Check | session model, streaming | `<final_answer>` with the agent's answer; the prompt also holds `# The check` | `verdict: none`, or the deviation form at the end of `prompts/check.md` |
 | Learn draft | session model, streaming | `# Learn from a catch` | the forms at the end of `prompts/learn.md` |
 | Learn excerpt check | session model, not streaming | `This is a check that the Course Keeper plugin runs on a coding session` | as for a check |
+| Init draft | session model | `# Draft the invariants of a project` | the forms at the end of `prompts/init.md` |
 
 The first rule that matches wins. A request that matches no rule gets `OK.`; the plugin then records a malformed reply. Claude Code 2.1.347 and later also asks the model for a session title after a typed prompt, and that request quotes the prompt. The endpoint answers it itself with a fixed title, before any rule, and logs it as `session title`; `--unscripted` does not list it. A typed prompt of 12 or more characters starts three requests: the main turn, the `haiku` call and, when the turn ends, the check. Script all three.
 
@@ -134,7 +135,7 @@ Proof standards:
 - State the limit in every report: a scripted reply proves how Course Keeper handles a reply. It does not prove that a model detects a deviation, notes an instruction or drafts a good sentence.
 - For a desktop run, state the second limit too: the run is a stand-in. It proves what the app's Claude Code returns for the desktop surface. It does not prove the app's painting, its notifications or its keyboard handling. [Alerts in the desktop app](features/desktop.md) lists what the stand-in sets up that the app does not.
 - End each proof with `control requests RUN --unscripted`. A request that got the default reply means the script, not the plugin, decided the outcome.
-- Where the feature promises to write nothing, compare the fixture's `INVARIANTS.md` with `invariants.md` and list the project directory.
+- Where the feature promises to write nothing, compare the fixture's `INVARIANTS.md` with `invariants.md` (or `AGENTS.md` with `agents.md`) and list the project directory.
 
 Evidence holds absolute paths of this machine and the full body of every model request. Check it before you post it outside the machine.
 
@@ -163,5 +164,5 @@ Evidence directories accumulate under the system temp directory as `ckv-*`. Copy
 
 - `control`: the session controller for both surfaces. `control --help` prints every command and a block of notes.
 - `desktop_host.py`: the host that a desktop run uses. `control` starts it; do not run it by hand.
-- `journeys/session`, `journeys/alerts`, `journeys/instructions`, `journeys/learn`, `journeys/sources`, `journeys/desktop`: one executable proof per feature. Each prints `step <name>` lines and ends with `PASS <evidence directory>`. `journeys/desktop --cli PATH` runs the desktop proof on another Claude Code build.
+- `journeys/session`, `journeys/alerts`, `journeys/instructions`, `journeys/learn`, `journeys/sources`, `journeys/init`, `journeys/desktop`: one executable proof per feature. Each prints `step <name>` lines and ends with `PASS <evidence directory>`. `journeys/desktop --cli PATH` runs the desktop proof on another Claude Code build.
 - `journeys/lib.py`: shared code for the journeys. Read it before you write a new journey; a journey calls `control` as subprocesses, as an agent does.

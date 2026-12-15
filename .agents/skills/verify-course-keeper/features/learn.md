@@ -50,7 +50,7 @@ Other answers the journey asserts, each with its exact text:
 - `Test on 3 earlier turns of this session: 1 new alert: "…". Read it: such an alert can be sound.`
 - `No result on 1 of them (the reply was malformed).`
 - `Draft sentence for ANTI-PATTERNS.md, under invariant 1:` in a run with `--anti-patterns`.
-- `No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it.` in a run with `--no-invariants`.
+- `No INVARIANTS.md or marked part of AGENTS.md, CLAUDE.md or your user CLAUDE.md found. /course-keeper learn does not run without it. Run /course-keeper init to draft invariants.` in a run with `--no-invariants`.
 - `No sentence drafted: the fork ended with aborted.` after Escape during a delayed learn fork.
 - `The turn you corrected is no longer in the session (a compaction can remove it).`
 - `The turn you corrected is too long for the test.`

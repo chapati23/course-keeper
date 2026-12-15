@@ -8,6 +8,8 @@ import type {
   CourseKeeperAlert,
   CourseKeeperAnswer,
   CourseKeeperDraft,
+  CourseKeeperInitDraft,
+  CourseKeeperInitItem,
   CourseKeeperSession,
 } from '../types'
 
@@ -981,6 +983,10 @@ export function personalNames(names: FileNames): FileNames {
   return { ...names, vision: 'the marked part of your user CLAUDE.md', isMarked: true, isPersonal: true }
 }
 
+/** The line under the not-found status. */
+export const INIT_POINTER =
+  'Run /course-keeper init to draft invariants from your instruction files and memory notes.'
+
 /** The vision's name at the start of a sentence. */
 function visionAtStart(names: FileNames): string {
   return names.isMarked === true ? names.vision.charAt(0).toUpperCase() + names.vision.slice(1) : names.vision
@@ -1004,13 +1010,30 @@ const ATX_HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/
  * that holds only white space.
  */
 export function markedPart(text: string): string | undefined {
+  const { lines, mark, end } = markedRange(text)
+  if (mark === -1) return undefined
+  // The last line before a heading keeps its line end.
+  const part = lines.slice(mark + 1, end).join('\n') + (end < lines.length ? '\n' : '')
+
+  return part.trim() === '' ? undefined : part
+}
+
+/** The text without its mark line and marked part; the text itself when it has no mark. */
+export function withoutMarkedPart(text: string): string {
+  const { lines, mark, end } = markedRange(text)
+
+  return mark === -1 ? text : [...lines.slice(0, mark), ...lines.slice(end)].join('\n')
+}
+
+/** The lines of the text, the index of the mark line (-1: none) and of the line after the marked part. */
+function markedRange(text: string): { lines: string[]; mark: number; end: number } {
   const lines = text.replace(/^\uFEFF/, '').split('\n')
   const bare = lines.map(line => line.replace(/\r$/, ''))
   const fenced = fencedLines(bare, true)
   const levelAt = (i: number): number | undefined =>
     fenced[i] ? undefined : ATX_HEADING.exec(bare[i] ?? '')?.[1]?.length
   const mark = bare.findIndex((line, i) => !fenced[i] && INVARIANTS_MARK.test(line))
-  if (mark === -1) return undefined
+  if (mark === -1) return { lines, mark, end: lines.length }
   let level: number | undefined
   for (let i = mark - 1; i >= 0 && level === undefined; i -= 1) level = levelAt(i)
   let end = lines.length
@@ -1021,10 +1044,8 @@ export function markedPart(text: string): string | undefined {
       break
     }
   }
-  // The last line before a heading keeps its line end.
-  const part = lines.slice(mark + 1, end).join('\n') + (end < lines.length ? '\n' : '')
 
-  return part.trim() === '' ? undefined : part
+  return { lines, mark, end }
 }
 
 /** The file names from the plugin's options, each one checked by `fileName`. */
@@ -1114,6 +1135,8 @@ export function hasNumberedItems(vision: string): boolean {
 /**
  * The text `/course-keeper` prints. With `visionText` and an anti-patterns
  * file, a vision without numbered items gets a line that says the file needs them.
+ * Without a vision, it points to /course-keeper init unless `canInit` is false
+ * (the project root is not known, so init cannot run).
  */
 export function statusText(
   record: CourseKeeperSession,
@@ -1123,6 +1146,7 @@ export function statusText(
   namedInVision?: NamedInVision,
   visionText?: string,
   personalPath?: string,
+  canInit = true,
 ): string {
   const named = ` (named in ${names.vision})`
   const unnumbered =
@@ -1154,9 +1178,9 @@ export function statusText(
               : []),
           ]
   const lines = [
-    visionPath === undefined
-      ? `No ${names.vision} found, so no checks run.`
-      : `${visionAtStart(names)}: ${visionPath}`,
+    ...(visionPath === undefined
+      ? [`No ${names.vision} found, so no checks run.`, ...(canInit ? [INIT_POINTER] : [])]
+      : [`${visionAtStart(names)}: ${visionPath}`]),
     ...(personalPath === undefined ? [] : [`${visionAtStart(personalNames(names))}: ${personalPath}`]),
     ...antiPatternsLines,
     `Checks: ${record.isOff ? 'off' : 'on'} for this session.`,
@@ -1296,10 +1320,14 @@ export function normalizeRecord(value: unknown): CourseKeeperSession {
   const current = readAlert(value.current) ?? null
   // Both absent in a record written before the learn step existed.
   const learn = readDraft(value.learn)
+  // Absent in a record written before /course-keeper init existed.
+  const init = readInitDraft(value.init)
   const learningSince =
     typeof value.learningSince === 'number' && Number.isFinite(value.learningSince)
       ? value.learningSince
       : undefined
+  const initSince =
+    typeof value.initSince === 'number' && Number.isFinite(value.initSince) ? value.initSince : undefined
   const last = value.lastCheck
   const lastCheck =
     isObject(last) &&
@@ -1327,7 +1355,9 @@ export function normalizeRecord(value: unknown): CourseKeeperSession {
         ? value.checkingSince
         : null,
     ...(learningSince === undefined ? {} : { learningSince }),
+    ...(initSince === undefined ? {} : { initSince }),
     ...(learn === undefined ? {} : { learn }),
+    ...(init === undefined ? {} : { init }),
   }
 }
 
@@ -1500,6 +1530,31 @@ export function holdsQuote(text: string, quote: string): boolean {
   const wanted = collapse(quote)
 
   return wanted !== '' && collapse(text).includes(wanted)
+}
+
+/** A letter, a digit, a combining mark or an underscore: a character inside a word. */
+const WORD_CHAR = /[\p{L}\p{N}\p{M}_]/u
+
+/**
+ * True when the text holds the quote as `holdsQuote` reads it, and the quote
+ * neither begins nor ends inside a word of the text: the text's character
+ * before the match and after it is no word character (`WORD_CHAR`). A quote
+ * whose first or last character is no word character (punctuation, a
+ * backtick) may touch a word on that side. Only the init check uses this.
+ */
+export function holdsWholeQuote(text: string, quote: string): boolean {
+  const wanted = collapse(quote)
+  if (wanted === '') return false
+  const whole = collapse(text)
+  const opensWord = WORD_CHAR.test(wanted.slice(0, 1))
+  const closesWord = WORD_CHAR.test(wanted.slice(-1))
+  for (let at = whole.indexOf(wanted); at >= 0; at = whole.indexOf(wanted, at + 1)) {
+    const before = whole.slice(Math.max(0, at - 1), at)
+    const after = whole.slice(at + wanted.length, at + wanted.length + 1)
+    if (!(opensWord && WORD_CHAR.test(before)) && !(closesWord && WORD_CHAR.test(after))) return true
+  }
+
+  return false
 }
 
 /**
@@ -1979,10 +2034,17 @@ export function addAntiPattern(antiPatterns: string, n: number, sentence: string
  * to the end.
  */
 export function fencedLines(lines: readonly string[], anyIndent = false): boolean[] {
+  return scanFences(lines, anyIndent).fenced
+}
+
+/**
+ * `fencedLines`, and `isOpen`: true when a block is still open after the
+ * last line.
+ */
+export function scanFences(lines: readonly string[], anyIndent = false): { fenced: boolean[]; isOpen: boolean } {
   let fence: string | undefined
   const opening = anyIndent ? /^[ \t]*(`{3,}|~{3,})/ : /^ {0,3}(`{3,}|~{3,})/
-
-  return lines.map(line => {
+  const fenced = lines.map(line => {
     const marker = opening.exec(line)?.[1]
     if (fence === undefined) {
       if (marker === undefined) return false
@@ -2001,6 +2063,8 @@ export function fencedLines(lines: readonly string[], anyIndent = false): boolea
 
     return true
   })
+
+  return { fenced, isOpen: fence !== undefined }
 }
 
 /**
@@ -2326,4 +2390,429 @@ export function untestedReport(input: {
     `  ${draft.sentence}`,
     ...closingLines(draft, version, inAntiPatterns, names),
   ].join('\n')
+}
+
+// ---------------------------------------------------------------- init
+
+/** The most invariants that /course-keeper init drafts. */
+export const MAX_INIT_ITEMS = 10
+/** The most characters of one source that /course-keeper init sends. */
+export const MAX_INIT_SOURCE = 20000
+/** The most characters of all sources together that /course-keeper init sends. */
+export const MAX_INIT_MATERIAL = 60000
+/** The most memory notes that /course-keeper init reads, the first ones by name. */
+export const MAX_INIT_NOTES = 40
+/** A memory note larger than this many bytes is not read. */
+export const MAX_INIT_NOTE_BYTES = 64 * 1024
+/** The most characters kept of each field of an init reply. */
+export const INIT_LIMITS = { lead: 160, sentence: 500, source: 500, quote: 500, reason: 300 } as const
+/** The heading of the section that /course-keeper init yes appends. */
+export const INIT_HEADING = '## Invariants'
+/** The mark line that starts a marked part. */
+export const MARK_LINE = '<!-- course-keeper: invariants -->'
+
+/** Where a source of /course-keeper init comes from. `user` and `memory` are private places. */
+export type InitSourceKind = CourseKeeperInitItem['kind']
+export type InitSource = { path: string; kind: InitSourceKind; text: string }
+export type InitItem = { lead: string; sentence: string; source: string; quote: string }
+export type InitReply = { result: 'none'; reason: string } | { result: 'draft'; items: InitItem[]; dropped: number }
+
+const SOURCE_KINDS: Record<InitSourceKind, string> = {
+  project: 'project instruction file',
+  memory: 'feedback memory note',
+  user: 'user CLAUDE.md',
+}
+const PRIVATE_KINDS: Record<InitSourceKind, string> = {
+  project: '',
+  memory: 'a memory note',
+  user: 'your user CLAUDE.md',
+}
+
+/**
+ * The name of a project's folder under `<config>/projects`, as Claude Code
+ * makes it: every character of the project path that is not an ASCII letter
+ * or digit becomes "-".
+ */
+export function memoryDirName(path: string): string {
+  return path.replace(/[^A-Za-z0-9]/g, '-')
+}
+
+/**
+ * True when a memory note's frontmatter (the lines between a first line
+ * `---` and the next `---`; a block that never closes is none) has the
+ * field `type: feedback`: at the top level, or one level under a top-level
+ * key `metadata:` that has no value on its own line. A comment (`#` after
+ * white space) may follow the value of `type` and the key `metadata:`. A
+ * line deeper down, or inside another field's value (a multi-line
+ * `description`), does not count.
+ */
+export function isFeedbackNote(text: string): boolean {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
+  if (lines[0]?.trim() !== '---') return false
+  const end = lines.findIndex((line, i) => i > 0 && line.trim() === '---')
+  if (end < 0) return false
+  const type = /^type:\s*["']?feedback["']?(?:\s+#.*)?\s*$/i
+  // The top-level key whose children follow, when it opens a mapping.
+  let parent: string | undefined
+  let childIndent: string | undefined
+  for (const line of lines.slice(1, end)) {
+    if (line.trim() === '' || line.trimStart().startsWith('#')) continue
+    const indent = /^[ \t]*/.exec(line)?.[0] ?? ''
+    if (indent === '') {
+      if (type.test(line)) return true
+      const field = /^([^\s:]+)\s*:(\s*)(.*)$/.exec(line)
+      const value = field?.[3] ?? ''
+      const isEmpty = value === '' || (field?.[2] !== '' && value.startsWith('#'))
+      parent = field !== null && isEmpty ? field[1]?.toLowerCase() : undefined
+      childIndent = undefined
+      continue
+    }
+    if (parent !== 'metadata') continue
+    childIndent ??= indent
+    if (indent === childIndent && type.test(line.trim())) return true
+  }
+
+  return false
+}
+
+/** The first `max` UTF-16 units of a text, without a half of a character pair at the end. */
+function cutAt(text: string, max: number): string {
+  const cut = text.slice(0, max)
+
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+}
+
+/**
+ * The `{{sources}}` field of the init prompt: each source in a `<source>`
+ * element with its path and kind, in the order given. A source is cut to
+ * MAX_INIT_SOURCE characters and to what is left of MAX_INIT_MATERIAL; a
+ * source after the budget is spent is left out. `cut` and `skipped` name
+ * those sources by path. A closing tag `</source>` inside a source loses its
+ * meaning: it becomes `</ source>`.
+ */
+export function initMaterial(sources: readonly InitSource[]): { text: string; cut: string[]; skipped: string[] } {
+  let left = MAX_INIT_MATERIAL
+  const parts: string[] = []
+  const cut: string[] = []
+  const skipped: string[] = []
+  for (const source of sources) {
+    if (left <= 0) {
+      skipped.push(source.path)
+      continue
+    }
+    const max = Math.min(MAX_INIT_SOURCE, left)
+    const text = source.text.length > max ? cutAt(source.text, max) : source.text
+    if (text !== source.text) cut.push(source.path)
+    left -= text.length
+    parts.push(
+      `<source path="${source.path}" kind="${SOURCE_KINDS[source.kind]}">\n` +
+        `${text.replace(/<\/source>/gi, '</ source>')}\n</source>`,
+    )
+  }
+
+  return { text: parts.join('\n\n'), cut, skipped }
+}
+
+/** Fills the one field of the init prompt. */
+export function fillInitPrompt(template: string, sources: string): string {
+  return template.replace('{{sources}}', () => sources)
+}
+
+const INIT_FIELD = /^(result|reason|lead|sentence|source|quote)\s*:\s*(.*)$/i
+
+/**
+ * A lead in plain words that ends with a mark: the bold marks go, a period is
+ * added. The result is at most INIT_LIMITS.lead characters, so `clean` keeps
+ * it as it is when a stored draft is read again.
+ */
+function leadOf(text: string): string {
+  const bare = text.replace(/\*+/g, '')
+  const plain = clean(bare, INIT_LIMITS.lead)
+  if (plain === '' || /[.?!…]$/.test(plain)) return plain
+  const short = clean(bare, INIT_LIMITS.lead - 1)
+
+  return /[.?!…]$/.test(short) ? short : `${short}.`
+}
+
+/**
+ * Reads an init reply: `result: draft` and blocks of `lead`, `sentence`,
+ * `source` and `quote`, each block starting with `lead:`; or
+ * `result: none` with `reason`. A line that is no field continues the field
+ * above it; the last `result` line counts. A field line before the first
+ * `lead` is ignored. Of the first ten blocks, one with a missing or empty
+ * field is left out and counted in `dropped`; blocks after the tenth are left
+ * out. Undefined (malformed): no result, or a draft without a block.
+ */
+export function parseInitReply(reply: string): InitReply | undefined {
+  let result: string | undefined
+  let reason: string | undefined
+  const blocks: Partial<Record<keyof InitItem, string>>[] = []
+  let last: ((more: string) => void) | undefined
+
+  for (const raw of reply.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (line.startsWith('```')) {
+      last = undefined
+      continue
+    }
+    if (line === '') continue
+    const match = INIT_FIELD.exec(line)
+    if (match === null) {
+      last?.(line)
+      continue
+    }
+    const name = (match[1] ?? '').toLowerCase()
+    const value = match[2] ?? ''
+    if (name === 'result') {
+      result = value
+      last = undefined
+      continue
+    }
+    if (name === 'reason') {
+      last = undefined
+      if (reason === undefined) {
+        reason = value
+        last = more => {
+          reason = `${reason ?? ''} ${more}`
+        }
+      }
+      continue
+    }
+    const key = name as keyof InitItem
+    if (key === 'lead') blocks.push({})
+    const block = blocks.at(-1)
+    if (block === undefined) {
+      last = undefined
+      continue
+    }
+    if (block[key] !== undefined) {
+      last = undefined
+      continue
+    }
+    block[key] = value
+    last = more => {
+      block[key] = `${block[key] ?? ''} ${more}`
+    }
+  }
+
+  const kind = clean(result ?? '', 20).toLowerCase().replace(/[^a-z]/g, '')
+  if (kind === 'none') return { result: 'none', reason: clean(reason ?? '', INIT_LIMITS.reason) }
+  if (kind !== 'draft' || blocks.length === 0) return undefined
+  const items: InitItem[] = []
+  let dropped = 0
+  for (const block of blocks.slice(0, MAX_INIT_ITEMS)) {
+    const item = {
+      lead: leadOf(block.lead ?? ''),
+      sentence: clean(block.sentence ?? '', INIT_LIMITS.sentence),
+      source: clean(block.source ?? '', INIT_LIMITS.source),
+      quote: clean(stripQuotes(block.quote ?? ''), INIT_LIMITS.quote),
+    }
+    if (Object.values(item).some(text => text === '')) dropped += 1
+    else items.push(item)
+  }
+
+  return { result: 'draft', items, dropped }
+}
+
+/** The fewest words a quote of an init item must have. */
+export const MIN_INIT_QUOTE_WORDS = 4
+
+/**
+ * The items whose quote has at least MIN_INIT_QUOTE_WORDS words and stands
+ * word for word (`holdsWholeQuote`: runs of white space count as one space,
+ * and the quote neither begins nor ends inside a word) in the source the item
+ * names: the source whose path is the item's source
+ * exactly, else whose path reads so once `clean` (as the reply's source
+ * field is read) has made it one line. Each kept item takes the kind of its
+ * source. `dropped` counts the others.
+ */
+export function checkInitItems(
+  items: readonly InitItem[],
+  sources: readonly InitSource[],
+): { kept: CourseKeeperInitItem[]; dropped: number } {
+  const kept: CourseKeeperInitItem[] = []
+  for (const item of items) {
+    const source =
+      sources.find(s => s.path === item.source) ??
+      sources.find(s => clean(s.path, INIT_LIMITS.source) === item.source)
+    const words = item.quote.split(/\s+/).filter(word => word !== '').length
+    if (source !== undefined && words >= MIN_INIT_QUOTE_WORDS && holdsWholeQuote(source.text, item.quote)) {
+      kept.push({ ...item, kind: source.kind })
+    }
+  }
+
+  return { kept, dropped: items.length - kept.length }
+}
+
+/** The numbered list that /course-keeper init yes writes. */
+export function invariantsList(items: readonly Pick<InitItem, 'lead' | 'sentence'>[]): string {
+  return items.map((item, i) => `${i + 1}. **${item.lead}** ${item.sentence}\n`).join('')
+}
+
+
+/** `invariantsWord(1)` is "1 invariant", `invariantsWord(2)` "2 invariants". */
+export function invariantsWord(n: number): string {
+  return n === 1 ? '1 invariant' : `${n} invariants`
+}
+
+/**
+ * The answer to /course-keeper init and to a drop: the numbered draft, each
+ * item with its source and quote, which items come from private places, the
+ * notes (what was cut, left out or dropped), and the follow-up commands.
+ */
+export function initDraftText(draft: CourseKeeperInitDraft, notes: readonly string[] = []): string {
+  const items = draft.items.flatMap((item, i) => [
+    `${i + 1}. **${item.lead}** ${item.sentence}`,
+    `   Source: ${item.source}${item.kind === 'project' ? '' : ` (private: ${PRIVATE_KINDS[item.kind]})`}`,
+    `   Quote: "${item.quote}"`,
+  ])
+  const privateNumbers = draft.items.flatMap((item, i) => (item.kind === 'project' ? [] : [i + 1]))
+  const one = privateNumbers.length === 1
+  const privateLine =
+    privateNumbers.length === 0
+      ? []
+      : [
+          `${one ? 'Item' : 'Items'} ${privateNumbers.join(', ')} ${one ? 'comes' : 'come'} from a private place ` +
+            `(your memory notes or your user CLAUDE.md). ${draft.file} is usually committed: ` +
+            'drop an item that you do not want to publish.',
+        ]
+  const sentLine = draft.sentPrivate
+    ? [
+        'Course Keeper also sent private sources (memory notes or your user CLAUDE.md). ' +
+          'An item marked as a project rule can still hold wording from them, so read each item before /course-keeper init yes.',
+      ]
+    : []
+  const extra = [...privateLine, ...sentLine, ...notes]
+
+  return [
+    `Course Keeper drafted ${invariantsWord(draft.items.length)}. Nothing is written yet.`,
+    '',
+    ...items,
+    ...(extra.length === 0 ? [] : ['', ...extra]),
+    '',
+    draft.creates
+      ? `/course-keeper init yes creates ${draft.path} with these invariants in a new section. Nothing is committed.`
+      : `/course-keeper init yes appends these invariants to ${draft.path}, in a new section. Nothing is committed.`,
+    ...(draft.real === draft.path ? [] : [`${draft.path} leads to ${draft.real}: init yes writes that file.`]),
+    ...(draft.worktree === undefined
+      ? []
+      : [
+          `This session works in the worktree ${draft.worktree}, but ${draft.path} is in the main working tree. ` +
+            'If the main working tree must stay clean, move the change to a branch after init yes.',
+        ]),
+    'To remove items: /course-keeper init drop <n> [<n>…]',
+    'To drop the draft: /course-keeper init cancel',
+  ].join('\n')
+}
+
+/**
+ * The draft without the items that `words` number (1 is the first item);
+ * `draft` undefined when none is left. An error when no word is given or a
+ * word is no item's number; then nothing is dropped.
+ */
+export function dropInitItems(
+  draft: CourseKeeperInitDraft,
+  words: readonly string[],
+): { draft: CourseKeeperInitDraft | undefined } | { error: string } {
+  if (words.length === 0) return { error: 'Name the items to drop: /course-keeper init drop <n> [<n>…]' }
+  const count = draft.items.length
+  const numbers = new Set<number>()
+  for (const word of words) {
+    const n = /^\d+$/.test(word) ? Number(word) : Number.NaN
+    if (!(n >= 1 && n <= count)) {
+      return { error: `No item ${clean(word, 20)}. The draft has items 1 to ${count}. Nothing was dropped.` }
+    }
+    numbers.add(n)
+  }
+  const items = draft.items.filter((_, i) => !numbers.has(i + 1))
+
+  return { draft: items.length === 0 ? undefined : { ...draft, items } }
+}
+
+/**
+ * The text of an instruction file with the init section appended: a blank
+ * line, the heading, a blank line, the mark line, a blank line and the
+ * numbered list, with the file's line ends (CRLF when the file has one).
+ * A file whose last line has no line end gets one first. A new file
+ * (`text` undefined) holds the section alone, without the first blank line.
+ * The existing text is kept as it is. Refused: `fence` when the file ends
+ * inside an open code fence (fences read as `markedPart` reads them),
+ * `readback` when `markedPart` of the result would not be the list (an
+ * earlier mark line would win).
+ */
+export function appendInvariants(
+  text: string | undefined,
+  items: readonly Pick<InitItem, 'lead' | 'sentence'>[],
+): { text: string } | { refusal: 'fence' | 'readback' } {
+  const old = text ?? ''
+  const eol = old.includes('\r\n') ? '\r\n' : '\n'
+  const bare = old.split('\n').map(line => line.replace(/\r$/, ''))
+  if (scanFences(bare, true).isOpen) return { refusal: 'fence' }
+  const list = invariantsList(items)
+  const section = [INIT_HEADING, '', MARK_LINE, '', ...list.trimEnd().split('\n')].join(eol) + eol
+  const next =
+    text === undefined ? section : `${old}${old === '' || old.endsWith('\n') ? '' : eol}${eol}${section}`
+  const part = markedPart(next)
+  if (part === undefined || part.replace(/\r\n/g, '\n').trim() !== list.trim()) return { refusal: 'readback' }
+
+  return { text: next }
+}
+
+function readInitDraft(value: unknown): CourseKeeperInitDraft | undefined {
+  if (!isObject(value)) return undefined
+  const { items, draftedAt, file, path, real, creates, sentPrivate, worktree } = value
+  if (
+    typeof path !== 'string' ||
+    path === '' ||
+    typeof real !== 'string' ||
+    real === '' ||
+    typeof sentPrivate !== 'boolean' ||
+    (worktree !== undefined && typeof worktree !== 'string') ||
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    items.length > MAX_INIT_ITEMS ||
+    typeof draftedAt !== 'number' ||
+    !Number.isFinite(draftedAt) ||
+    typeof file !== 'string' ||
+    !(INSTRUCTION_FILES as readonly string[]).includes(file) ||
+    typeof creates !== 'boolean'
+  ) {
+    return undefined
+  }
+  const read: CourseKeeperInitItem[] = []
+  for (const item of items as unknown[]) {
+    if (!isObject(item)) return undefined
+    const { lead, sentence, source, quote, kind } = item
+    if (typeof lead !== 'string' || typeof sentence !== 'string' || typeof source !== 'string' || typeof quote !== 'string') {
+      return undefined
+    }
+    if (kind !== 'project' && kind !== 'memory' && kind !== 'user') return undefined
+    const kept = {
+      lead: clean(lead, INIT_LIMITS.lead),
+      sentence: clean(sentence, INIT_LIMITS.sentence),
+      source: clean(source, INIT_LIMITS.source),
+      quote: clean(quote, INIT_LIMITS.quote),
+    }
+    if (Object.values(kept).some(text => text === '')) return undefined
+    read.push({ ...kept, kind })
+  }
+
+  return {
+    items: read,
+    draftedAt,
+    file: file as CourseKeeperInitDraft['file'],
+    path,
+    real,
+    creates,
+    sentPrivate,
+    ...(worktree === undefined ? {} : { worktree }),
+  }
+}
+
+/** The record without its init draft. */
+export function withoutInit(record: CourseKeeperSession): CourseKeeperSession {
+  if (record.init === undefined) return record
+  const { init: _, ...rest } = record
+
+  return rest
 }

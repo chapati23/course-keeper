@@ -22,8 +22,9 @@ MARKERS = {
     "extract": "Decide whether it states a standing instruction",
     "learn": "# Learn from a catch",
     "excerpt": "This is a check that the Course Keeper plugin runs on a coding session",
+    "init": "# Draft the invariants of a project",
 }
-PLUGIN_FORKS = ("check", "learn", "excerpt")
+PLUGIN_FORKS = ("check", "learn", "excerpt", "init")
 
 
 class JourneyFailure(Exception):
