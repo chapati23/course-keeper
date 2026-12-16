@@ -114,6 +114,8 @@ The first rule that matches wins. A request that matches no rule gets `OK.`; the
 
 The repository also has unit tests on a simulated engine: `claude plugin test .` from the checkout root. They are faster and cover branches that no person can reach, but they do not start Claude Code.
 
+To type-check the hooks, run a terminal journey (for example `journeys/session`) first, then `npx -y -p typescript tsc --noEmit -p .`. The Claude Code that a journey starts writes the plugin API's declarations to `.claude-plugin/types/`, which git ignores. Without that folder `tsc` fails, and a copy from another checkout can come from an older Claude Code and report errors that the code does not have.
+
 ## Evidence
 
 Everything lands in the evidence directory, `<system temp>/ckv-<8 hex>/evidence`:
