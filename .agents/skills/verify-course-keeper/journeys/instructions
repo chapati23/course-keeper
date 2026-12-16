@@ -311,7 +311,7 @@ def instructions(run):
                  "What your agent did: " + ALERT_2["alert"],
                  "What it should do instead: " + ALERT_2["instead"],
                  f"Agent wrote: \u201c{A2}\u201d",
-                 "1: Tell the agent", "2: Details", "3: False alarm", "4: Dismiss"):
+                 "1: Tell the agent", "2: Details", "3: False alarm", "0: Dismiss"):
         expect(has(view, text), f"row text {text!r}", text, view)
     check = run.wait_request(lambda r: r["seq"] > mark and is_check(r), "the check of turn 2")
     held = section(check["last_user"], INSTRUCTIONS_HEADING, ALERTS_HEADING).strip()
@@ -326,7 +326,7 @@ def instructions(run):
             f'Instead: {ALERT_2["instead"].rstrip(".")}. Answer: none yet.')
     expect(has(view, line), "status lists the alert on the instruction", line, view)
     run.focus(save="focus-3")
-    run.keys("4")
+    run.keys("0")
     run.wait(f"Agent wrote: \u201c{A2}\u201d", gone=True, visible=True, timeout=15,
              save="row-2-gone")
     run.wait_store(lambda r: r["current"] is None and any(

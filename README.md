@@ -88,7 +88,7 @@ In the terminal, press Ctrl+X then Tab to focus the alert before using the numbe
 | Send the note | `1` | **Tell the agent** |
 | Show or hide details | `2` | **Details** |
 | Mark a false alarm | `3` twice | **False alarm**, then **Confirm false alarm** |
-| Dismiss | `4` | ✕ |
+| Dismiss | `0` | ✕ |
 
 ![A Claude Code session in the terminal. The agent proposes to round invoice totals in the exporter. Below its answer, a framed Course Keeper alert says that the session breaks invariant 1, "One module computes every amount", states what the agent is doing and what it should do instead, quotes the agent, and offers four buttons: Tell the agent, Details, False alarm and Dismiss.](docs/images/alert.png)
 

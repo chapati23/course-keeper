@@ -186,7 +186,7 @@ class Run:
         """Gives the alert row the keyboard. Returns the label of the focused button."""
         result = self.ctl("focus", self.dir, check=False)
         label = result.stdout.strip()
-        expect(result.returncode == 0 and re.match(r"[1-4]: ", label),
+        expect(result.returncode == 0 and re.match(r"[0-3]: ", label),
                "ctrl+x tab focuses the row", "one button of the row in inverse video",
                (result.stdout + result.stderr).strip())
         if save:

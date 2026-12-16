@@ -113,7 +113,7 @@ Notes
   - press presses one drawn button and prints its label (the close button
     prints its mark). It exits 1 by name, and lists the drawn buttons, when no
     such button is drawn, and when a label part names more than one button;
-    then it sends nothing. Terminal: it takes the hotkey (1 to 4), a whole
+    then it sends nothing. Terminal: it takes the hotkey (1, 2, 3 or 0), a whole
     label or a part of one, resolves the button from the visible pane before
     any key goes in, gives the row the keyboard as focus does, then sends the
     hotkey. When the row changed meanwhile, it sends no hotkey and exits 1.
@@ -495,7 +495,7 @@ def is_ready(view):
 
 SGR = re.compile(r"\x1b\[([0-9;]*)m")
 OTHER_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-ln-z]")
-ROW_BUTTON = re.compile(r"^[1-4]: \S")
+ROW_BUTTON = re.compile(r"^[0-3]: \S")
 
 
 def inverse_runs(line):
@@ -538,7 +538,7 @@ def action_lines(view):
         return []
     found = [lines[at]]
     for line in lines[at + 1:at + 4]:
-        if not re.match(r"^\s*(·\s*)?[1-4]: \S", plain(line)):
+        if not re.match(r"^\s*(·\s*)?[0-3]: \S", plain(line)):
             break
         found.append(line)
     return found
@@ -547,7 +547,7 @@ def action_lines(view):
 def row_buttons(view):
     """{hotkey: label} of the row buttons on the visible pane, across wrapped button lines."""
     text = " ".join(plain(line).strip() for line in action_lines(view))
-    return dict(re.findall(r"(?:^|\s)([1-4]): (.+?)(?=\s+·(?:\s|$)|\s*$)", text))
+    return dict(re.findall(r"(?:^|\s)([0-3]): (.+?)(?=\s+·(?:\s|$)|\s*$)", text))
 
 
 def host(p, cfg, cmd, payload=None, timeout=30):
