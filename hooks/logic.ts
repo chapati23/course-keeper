@@ -548,7 +548,7 @@ export function answerCurrent(
   answer: Exclude<CourseKeeperAnswer, 'replaced by a newer alert'>,
 ): CourseKeeperSession {
   if (record.current === null) return record
-  const { confirmFalseAlarm: _, sending: _sending, ...rest } = record
+  const { confirmFalseAlarm: _, sendingSince: _sending, ...rest } = record
   const [current = null, ...queue] = record.queue
 
   return {
@@ -1421,7 +1421,9 @@ export function normalizeRecord(value: unknown): CourseKeeperSession {
     alerts,
     current: current === undefined ? queue.shift() ?? null : { ...current, answer: null },
     queue,
-    ...(value.sending === true && current !== undefined ? { sending: true } : {}),
+    ...(current !== undefined && typeof value.sendingSince === 'number' && Number.isFinite(value.sendingSince)
+      ? { sendingSince: value.sendingSince }
+      : {}),
     showDetails: value.showDetails === true && current !== undefined,
     ...(value.confirmFalseAlarm === true && current !== undefined
       ? { confirmFalseAlarm: true }

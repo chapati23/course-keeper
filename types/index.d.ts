@@ -148,8 +148,8 @@ export type CourseKeeperSession = {
   current: CourseKeeperAlert | null
   /** Unanswered alerts behind the current one, oldest first. */
   queue: CourseKeeperAlert[]
-  /** True while Claude Code accepts or refuses the current alert's note. */
-  sending?: true
+  /** When the current note's send started. A worker can stop before it finishes. */
+  sendingSince?: number
   /** True while the person has opened the note with Details. */
   showDetails: boolean
   /**

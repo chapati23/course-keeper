@@ -1070,7 +1070,7 @@ test('a check can enqueue while the first note is in flight, even if the send fa
 })
 
 /** Two alerts about the same invariant, raised in the same millisecond. */
-function storedPair(on: On, sending = false) {
+function storedPair(on: On, sendingSince?: number) {
   const first = {
     reference: 'invariant 1',
     alert: 'First.',
@@ -1081,13 +1081,43 @@ function storedPair(on: On, sending = false) {
   }
   const second = { ...first, alert: 'Second.', evidence: 'Second act.', note: 'Second note.' }
   mock.store(on, {
-    'session:session-a': { savedAt: 1, record: { v: 1, current: first, queue: [second], sending } },
+    'session:session-a': { savedAt: 1, record: { v: 1, current: first, queue: [second], sendingSince } },
   })
 }
 
+test('a stalled send cannot lock the queue or undo a later dismissal', async ($, on) => {
+  let release = (_: boolean) => {}
+  const pending = new Promise<boolean>(resolve => {
+    release = resolve
+  })
+  const { clock, submitted, toasts } = world(on, () => 'verdict: none', 'none', {
+    store: false, refuse: () => pending,
+  })
+  storedPair(on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const sending = ui.press({ key: 'tell' })
+  await settle(clock)
+  expect((await rowLines(ui))[2]).toContain('Sending…')
+  await ui.press({ key: 'dismiss' })
+  expect((await rowLines(ui))[1]).toBe('First.')
+
+  // The host can keep the state of a plugin worker that stopped mid-send.
+  await clock.advance(5 * 60 * 1000)
+  await ui.press({ key: 'dismiss' })
+  expect((await rowLines(ui))[1]).toBe('Second.')
+  release(true)
+  await sending
+  await settle(clock)
+  expect((await rowLines(ui))[1]).toBe('Second.')
+  expect(await status($)).toContain('First. Answer: dismissed.')
+  expect(toasts).toEqual([])
+  expect(submitted).toEqual([])
+  await ui.unmount()
+})
+
 test('a restart recovers an interrupted send and the waiting alert from the session store', async ($, on) => {
   const { clock, submitted, notified } = world(on, () => 'verdict: none', 'none', { store: false })
-  storedPair(on, true)
+  storedPair(on, clock.now())
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await rowLines(ui)).join('\n')).toContain('Tell the agentDetailsFalse alarmCourse Keeper · 1 waiting')
   expect(submitted).toEqual([])

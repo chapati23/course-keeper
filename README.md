@@ -78,8 +78,10 @@ Without any of these three sources, Course Keeper does nothing in that project o
 ## How it works
 
 1. After each turn of the agent, Course Keeper asks the session's own model one question: did this turn break one of your invariants, or an instruction you gave in this session?
-2. Course Keeper shows one alert at a time. If another arrives, the open alert says `1 waiting`. Run `/course-keeper` to see the whole list.
+2. Course Keeper shows one alert at a time. If another arrives, the open alert says `1 waiting`. Run `/course-keeper` to see which alerts are waiting.
 3. Send the note, confirm a false alarm or dismiss the alert to see the next one in order. **Details** keeps the alert open.
+
+In the terminal, press Ctrl+X then Tab to focus the alert before using the number keys.
 
 | Action | Terminal | Desktop app |
 | --- | --- | --- |
@@ -99,7 +101,7 @@ Without any of these three sources, Course Keeper does nothing in that project o
 Two more things happen in the background:
 
 - **It remembers what you said.** When a prompt gives an instruction that holds beyond one task, such as "never push to main", Course Keeper notes it, and later turns are checked against it too.
-- **It learns from your answers.** A false alarm takes two presses, and later checks do not raise it again. When you correct the agent on something that no alert caught, `/course-keeper learn` drafts the missing rule and tests it on this session before you add it.
+- **It learns from your answers.** Confirm a false alarm to suppress repeats while the alert is in the session history. When you correct the agent on something that no alert caught, `/course-keeper learn` drafts the missing rule and tests it on this session before you add it.
 
 ## Write rules that get caught
 

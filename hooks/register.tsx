@@ -139,7 +139,7 @@ async function load(
       : undefined
 
   // A restart ends in-flight work, including any attempt to send a note.
-  const { learningSince: _, initSince: _init, sending: _sending, ...rest } = normalizeRecord(record)
+  const { learningSince: _, initSince: _init, sendingSince: _sending, ...rest } = normalizeRecord(record)
 
   return { record: { ...rest, checkingSince: null }, version: 0 }
 }
@@ -579,8 +579,8 @@ async function check($: $, trigger: 'turn' | 'command'): Promise<string> {
     }
   }
 
-  // At most one check in flight per session. The mark lives in `$.state`, so
-  // a hot reload keeps it; a mark older than CHECK_STALE_MS counts as lost.
+  // A hot reload keeps the mark in `$.state`. Once it reaches CHECK_STALE_MS
+  // a new check can take over, and the old reply cannot raise an alert.
   const started = await $.clock.now()
   let isBusy = false
   await change($, id, r => {
@@ -1761,8 +1761,9 @@ async function answer(
   shown: CourseKeeperAlert,
   kind: 'intended' | 'dismissed',
 ) {
+  const now = await $.clock.now()
   return change($, id, r => {
-    if (!isCurrent(r, shown) || r.sending) return r
+    if (!isCurrent(r, shown) || isCheckRunning(r.sendingSince ?? null, now)) return r
     if (kind === 'intended' && !r.confirmFalseAlarm) return { ...r, confirmFalseAlarm: true }
 
     return answerCurrent(r, kind)
@@ -1774,11 +1775,13 @@ async function answer(
  * note enters the session so a refusal never exposes or displaces the next one.
  */
 async function tell($: $, id: string, shown: CourseKeeperAlert) {
+  // Like a check, a send can leave a mark behind if the worker stops.
+  const started = await $.clock.now()
   let claimed = false
   await change($, id, r => {
-    claimed = isCurrent(r, shown) && !r.sending
+    claimed = isCurrent(r, shown) && !isCheckRunning(r.sendingSince ?? null, started)
 
-    return claimed ? { ...r, sending: true } : r
+    return claimed ? { ...r, sendingSince: started } : r
   })
   if (!claimed) return
 
@@ -1791,14 +1794,16 @@ async function tell($: $, id: string, shown: CourseKeeperAlert) {
   } catch {
     isSent = false
   }
-  await change($, id, r => {
-    if (!isCurrent(r, shown) || !r.sending) return r
+  const updated = await change($, id, r => {
+    if (!isCurrent(r, shown) || r.sendingSince !== started) return r
     if (isSent) return answerCurrent(r, 'told the agent')
-    const { sending: _, ...rest } = r
+    const { sendingSince: _, ...rest } = r
 
     return rest
   })
-  if (!isSent) $.ui.toast('Course Keeper could not send the note to the agent. The alert stays open.')
+  if (!isSent && isCurrent(updated, shown) && updated.sendingSince === undefined) {
+    $.ui.toast('Course Keeper could not send the note to the agent. The alert stays open.')
+  }
 }
 
 function waiting(held: CourseKeeperSession): string {
@@ -1835,6 +1840,7 @@ function alertCard(
   id: string,
   held: CourseKeeperSession,
   shown: CourseKeeperAlert,
+  tellLabel: string,
   maxRows: number,
 ): JSX.Element {
   const rule = alertRule(shown)
@@ -1896,7 +1902,7 @@ function alertCard(
         <Button
           key="tell"
           variant="primary"
-          label={held.sending ? 'Sending…' : 'Tell the agent'}
+          label={tellLabel}
           onPress={() => tell($, id, shown).catch(() => undefined)}
         />
         <Button
@@ -2046,10 +2052,12 @@ export const register: Register = (on, options) => {
         const { record: held } = await load($, id)
         const shown = held.current
         if (shown !== null) {
+          const sending = held.sendingSince !== undefined && isCheckRunning(held.sendingSince, await $.clock.now())
+          const tellLabel = sending ? 'Sending…' : 'Tell the agent'
           if (e.surface !== 'terminal') {
             // The app draws the frame: a character frame sized in terminal
             // cells does not line up in a proportional font.
-            return alertCard($.ui.resolve(e), $, id, held, shown, e.props.maxRows)
+            return alertCard($.ui.resolve(e), $, id, held, shown, tellLabel, e.props.maxRows)
           }
           const { Box, Button, Text } = $.ui.resolve(e)
           // The frame is at most MAX_ROW_WIDTH cells wide, so that long
@@ -2109,7 +2117,7 @@ export const register: Register = (on, options) => {
                 key="tell"
                 plain
                 hotkey="1"
-                label={held.sending ? 'Sending…' : 'Tell the agent'}
+                label={tellLabel}
                 autoFocus
                 onPress={() => tell($, id, shown).catch(() => undefined)}
               />
