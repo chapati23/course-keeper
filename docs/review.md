@@ -6,7 +6,7 @@ Checks a review of this repository applies in addition to the general review ins
 
 **Trigger:** a change to `prompts/*.md`, or to a text in `hooks/` that goes into a model request (for example `formatAlerts`, `noteText`, `withFinalAnswer`).
 
-- A change to such a text ships together with an eval run of the prompt that reads it. The PR names the run and its result.
+- A change to such a text ships together with an eval run of the prompt that reads it. The PR names the run and its result. (class: prompt-change-without-eval)
 - Exception: a tiny, very low-risk change may ship without a new eval run, because a run costs too much for it. Examples: a typo, punctuation, or how an existing value is punctuated or quoted when the code fills it in, when no text says anything new. The PR that uses the exception says so and gives the reason.
 - The exception does not cover a change to the meaning of an instruction, to which fields a prompt holds, to what a field says, or to the reply format that the model must produce. It also does not cover a sentence added or removed. Those changes still need an eval run.
 - The HTML comment at the start of a prompt file does not reach the model: `stripLeadingComments` removes it. A change only to that comment needs no eval run.
@@ -16,6 +16,26 @@ Checks a review of this repository applies in addition to the general review ins
 **Trigger:** a change to `hooks/` or `prompts/` that alters what Course Keeper sends to a model, stores, or shows.
 
 - Search every Markdown file in the repository (at least `docs/reference.md`, `CONTEXT.md`, `README.md`, `docs/writing-rules.md` and `.agents/skills/**`), and the comments of the changed functions, for each sentence that describes the changed behavior. Read each hit against the new code. A sentence that names an exact form (what a model call receives, how quoted words are cleaned, which lines count as items) must state the code's actual rule, including its edge cases. (class: stale-behavior-claim-in-docs)
+
+## Code that reads structure out of text
+
+**Trigger:** a change to a function in `hooks/` that finds marks, headings, lists, code fences, frontmatter or reply fields in a Markdown file or a model reply, or a new or changed regular expression that runs on such text.
+
+- Try the function on four forms of the syntax that it reads: nested (a fence, list or mark inside a list item), look-alike (a line inside a longer value that looks like a field or a mark), commented out (an HTML or YAML comment inside the construct), and unclosed. The result is right, or a comment on the function names the form as not covered. After a fix of such a case, also check the text that follows the construct: a fix that keeps a block open too long hides every later line. (class: parser-misses-nested-syntax)
+- Time a new or changed pattern that can read the same characters twice: two neighbouring repeats, such as `[ \t]*(.*?)[ \t]*` or `([*_]+)(.*)`, or a repeat before a lookahead that scans the rest of the line. Use one line with the literal text that leads to the repeat and then 4,000 of a character that the repeat matches, once with an end that matches and once with an end that makes the match fail. Each takes a few milliseconds. (class: regex-backtracking)
+
+## Commands that write a file after the person confirms
+
+**Trigger:** a change to a command that shows a draft or a destination and writes it in a later step, such as `/course-keeper init yes`.
+
+- Right before the write, the draft, its items and the real path of the destination are the ones that the person saw, and the content of the file is the one that this step read to prepare the write. Go through a cancel, a drop, a second draft that fails and a link that points elsewhere between the preview and the write, and an edit of the file while the step prepares the write. On a difference the command writes nothing and says what changed. (class: stale-confirmation)
+- Look for a comparison or a reload where one side went through another clean-up (white space, a length cut) than the other side: equal values then differ, or a saved value is no longer the one that the person saw. (class: comparison-after-normalisation)
+
+## Text that the person reads
+
+**Trigger:** a change to the status, to the answer of a command, or to a condition that selects one of these texts.
+
+- List the states in which each changed text can appear, and read the text in each one. It must not name a command that cannot run there, a file that was not the one read, or a step that shows nothing there (`git diff` for an untracked file). (class: status-text-untrue)
 
 ## Tests, verification journeys and the harness
 
