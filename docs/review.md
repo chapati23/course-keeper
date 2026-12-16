@@ -33,13 +33,23 @@ Checks a review of this repository applies in addition to the general review ins
 
 ## Text that the person reads
 
-**Trigger:** a change to the status, to the answer of a command, or to a condition that selects one of these texts.
+**Trigger:** a change to a status message, a command's answer or a button label, or to when the plugin shows or refreshes that text.
 
-- List the states in which each changed text can appear, and read the text in each one. It must not name a command that cannot run there, a file that was not the one read, or a step that shows nothing there (`git diff` for an untracked file). (class: status-text-untrue)
+- List the states in which each changed text can appear, and read the text in each one. It must not name a command that cannot run there, a file that was not the one read, or a step that shows nothing there (`git diff` for an untracked file).
+
+  If a message says the person has seen an item, check the case where it is still waiting.
+
+  If a label should change at a deadline, check it just before and at that deadline without forcing a redraw. If the pending state survives a reload, reload partway through the wait and check again at the original deadline. (class: status-text-untrue)
+
+**Incident:** In PR #58 on 2026-12-16, a check called a waiting alert “already shown”. The send button could still say “Sending…” after it accepted presses again.
 
 ## Tests, verification journeys and the harness
 
 **Trigger:** a change to a test file under `hooks/` or to `.agents/skills/verify-course-keeper/`.
 
-- For each assertion, name the plugin change that would make it fail. An assertion is no proof when it passes while the plugin does nothing, when an earlier step already set the state, or when it runs before the screen or the log can hold the event. Start a watch before the action it watches, and wait for the end of an answer before a check that something is absent. (class: weak-test-oracle)
+- For each assertion, name the plugin change that would make it fail. An assertion is no proof when it passes while the plugin does nothing, when an earlier step already set the state, or when it runs before the screen or the log can hold the event. Start a watch before the action it watches, and wait for the end of an answer before a check that something is absent.
+
+  When a test claims that a late result cannot undo a newer action, identify which outcomes could undo it if the guard failed. Exercise each such outcome after the newer action, then check the resulting state. A late refusal alone cannot prove that a late success is safe. (class: weak-test-oracle)
 - A stop, cleanup, wait or log read that cannot finish its job must exit non-zero, and every caller must pass that exit on. Examples: a process still runs, a record is unwritten, an expected mark never appears, a log cannot be read. A journey must not print PASS after an incomplete step. (class: failure-counted-as-success)
+
+**Incident:** In PR #58 on 2026-12-16, we removed the guard against late results in a test copy. The refusal test still passed. The late success test caught the next alert disappearing.

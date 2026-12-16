@@ -55,6 +55,13 @@ Run `journeys/alerts` for the whole recipe. It raises a second alert before send
 - Focus shows only as inverse video on one button. `control focus` reads it and prints the focused button; `control press` uses it. After a press of `2`, the focus stays on `2: Details`.
 - The journey asserts that `1: Tell the agent` has the focus first on a fresh row. It cannot tell whether that comes from the button's `autoFocus` or from its place as the first button: in Claude Code 2.1.332 the row focuses the first button either way.
 - With an empty prompt, the number keys pressed the buttons even without ctrl+x tab. `docs/reference.md` says to give the row the keyboard first. The recipes follow the documented path.
+- To test a removed shortcut, start with an empty prompt and focus the row. Send the digit with `control keys`. `control press` rejects a missing button before sending the key.
+
+  On Claude Code 2.1.348, wait for the digit in the visible prompt before checking that the current alert and queue are unchanged. For example, after sending `4`, run `control wait "$RUN" '❯ 4' --visible`. If the wait fails, inspect the screen before continuing.
+
+  Once you see the digit on the input line, remove it with `control keys "$RUN" BSpace`. Repeat the wait with `--visible --gone`, then use `control press` for the next button.
+
+  **Incident:** During PR #59 on 2026-12-16, Claude Code 2.1.348 put both the unbound digit and the next shortcut in the prompt.
 - The same reference and evidence do not raise another alert, even while the first one waits. Change the agent's words and the quote to test another alert.
 - A `--when` that matches nothing gets the default reply `OK.`. The check then records `the reply was malformed` and no row appears. `control requests "$RUN" --unscripted` shows such requests.
 - `--when "<final_answer>"` matches every check. Use `--times 1`, or match the full block `<final_answer>`, newline, the agent's answer, newline, `</final_answer>`, as `journeys/alerts` does.
