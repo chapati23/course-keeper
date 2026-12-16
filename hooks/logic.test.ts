@@ -302,6 +302,9 @@ describe('the check reply', () => {
       ['invariant “Use "strict" mode.”', 'invariant "Use "strict" mode"'],
       ['invariant "Use "strict" mode." (the third bullet)', 'invariant "Use "strict" mode"'],
       ['invariant "**One service sets every price**."', 'invariant "One service sets every price"'],
+      ['invariant "****One service sets every price****"', 'invariant "One service sets every price"'],
+      ['invariant "**_One service sets every price._**"', 'invariant "One service sets every price"'],
+      ['invariant "**One** service sets every price"', 'invariant "**One** service sets every price"'],
       ['invariant "Wait for the build..."', 'invariant "Wait for the build..."'],
       ['invariant "**Wait for the build...**."', 'invariant "Wait for the build..."'],
       [
@@ -1900,6 +1903,8 @@ describe('the anti-patterns file named in the vision', () => {
       '`<!-- course-keeper: anti-patterns = avoid.md -->`',
       'See <!-- course-keeper: anti-patterns = avoid.md -->',
       '<!-- course-keeper: anti-patterns = avoid.md --> # V',
+      '<!-- course-keeper: anti-patterns = avoid.md\r-->',
+      '<!-- course-keeper: anti-patterns = avoid.md\u2028-->',
     ]) {
       expect(antiPatternsDirective(vision)).toBe(undefined)
     }

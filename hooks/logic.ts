@@ -342,6 +342,17 @@ function quotedText(field: string, start: RegExp): string | undefined {
   return last === undefined ? undefined : field.slice(from, last).trim()
 }
 
+/**
+ * The text without the emphasis marks around it: while its first and its last
+ * character are the same `*` or `_`, both go. A mark on one side stays.
+ */
+function withoutMarks(text: string): string {
+  let cut = 0
+  while (cut * 2 + 1 < text.length && /[*_]/.test(text.charAt(cut)) && text.charAt(cut) === text.charAt(text.length - 1 - cut)) cut++
+
+  return text.slice(cut, text.length - cut)
+}
+
 /** The canonical form of a reference field, or undefined when it has none. */
 function canonicalReference(field: string): string | undefined {
   const invariant = REFERENCE.invariant.exec(field)
@@ -351,13 +362,13 @@ function canonicalReference(field: string): string | undefined {
   // the sentence go, whether the period stands inside or after the marks.
   // An ellipsis keeps its dots, and a lone `*` (a wildcard) stays.
   const quoted = quotedText(field, REFERENCE.words)
-  const words = (quoted === undefined ? undefined : unescapeQuotes(quoted))
-    ?.replace(/(?<!\.)\.$/, '')
-    // Markdown has at most three such marks on a side; without a limit a long run of them takes cubic time.
-    .replace(/^([*_]{1,3})(.*)\1$/, '$2')
-    .trim()
-    .replace(/(?<!\.)\.$/, '')
-    .trim()
+  const words =
+    quoted === undefined
+      ? undefined
+      : withoutMarks(unescapeQuotes(quoted).replace(/(?<!\.)\.$/, ''))
+          .trim()
+          .replace(/(?<!\.)\.$/, '')
+          .trim()
   if (words !== undefined && words !== '') return `invariant "${words}"`
   const instruction = quotedText(field, REFERENCE.instruction)
   if (instruction !== undefined) return `instruction "${instruction}"`
@@ -1070,8 +1081,8 @@ function directiveValue(line: string): string | undefined {
   if (start === undefined || end < start.length || !/^[ \t]*\r?$/.test(line.slice(end + 3))) return undefined
   const value = line.slice(start.length, end)
 
-  // A lone carriage return is a line break: the comment stands on one line.
-  return value.includes('\r') ? undefined : value
+  // These are line breaks too: the comment stands on one line.
+  return /[\r\u2028\u2029]/.test(value) ? undefined : value
 }
 
 /**
