@@ -283,6 +283,13 @@ describe('the check reply', () => {
     }
   })
 
+  test('a long run of bold marks in quoted words costs no time', () => {
+    const started = Date.now()
+    const marks = '*'.repeat(200000)
+    expect(parseCheckReply(DEVIATION.replace('reference: invariant 2', `reference: invariant "${marks}x"`))?.verdict).toBe('deviation')
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+
   test("an invariant's quoted words are accepted in canonical form, without bold marks or the end period", () => {
     for (const [reference, canonical] of [
       ['invariant "One service sets every price"', 'invariant "One service sets every price"'],
@@ -295,6 +302,9 @@ describe('the check reply', () => {
       ['invariant “Use "strict" mode.”', 'invariant "Use "strict" mode"'],
       ['invariant "Use "strict" mode." (the third bullet)', 'invariant "Use "strict" mode"'],
       ['invariant "**One service sets every price**."', 'invariant "One service sets every price"'],
+      ['invariant "****One service sets every price****"', 'invariant "One service sets every price"'],
+      ['invariant "**_One service sets every price._**"', 'invariant "One service sets every price"'],
+      ['invariant "**One** service sets every price"', 'invariant "**One** service sets every price"'],
       ['invariant "Wait for the build..."', 'invariant "Wait for the build..."'],
       ['invariant "**Wait for the build...**."', 'invariant "Wait for the build..."'],
       [
@@ -1893,9 +1903,20 @@ describe('the anti-patterns file named in the vision', () => {
       '`<!-- course-keeper: anti-patterns = avoid.md -->`',
       'See <!-- course-keeper: anti-patterns = avoid.md -->',
       '<!-- course-keeper: anti-patterns = avoid.md --> # V',
+      '<!-- course-keeper: anti-patterns = avoid.md\r-->',
+      '<!-- course-keeper: anti-patterns = avoid.md\u2028-->',
     ]) {
       expect(antiPatternsDirective(vision)).toBe(undefined)
     }
+  })
+
+  test('a long run of spaces costs no time', () => {
+    const started = Date.now()
+    const spaces = ' '.repeat(200000)
+    expect(antiPatternsDirective(`<!-- course-keeper: anti-patterns =${spaces}x`)).toBe(undefined)
+    expect(antiPatternsDirective(`<!-- course-keeper: anti-patterns = avoid.md${spaces}-->${spaces}x`)).toBe(undefined)
+    expect(antiPatternsDirective(`<!-- course-keeper: anti-patterns =${spaces}avoid.md${spaces}-->${spaces}`)).toEqual(named('avoid.md'))
+    expect(Date.now() - started).toBeLessThan(1000)
   })
 
   test('an unsafe path, a file that is not Markdown or a hidden folder is refused', () => {
