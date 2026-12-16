@@ -1009,7 +1009,7 @@ test('a second alert waits on desktop through confirmation and a duplicate check
   reply = deviation('I added the cache.', 'instruction "Never cache prices"')
   await $.turn.complete({ ...END, turnId: 'turn-2', answer: 'I added the cache.' })
   await settle(clock)
-  expect(await command($, 'check')).toContain('already shown')
+  expect(await command($, 'check')).toContain('already waiting')
   expect(forks[2]).toContain('Evidence: "I added the cache." The person\'s answer: none yet.')
   expect(notified).toHaveLength(2)
   const rows = await rowLines(ui)
@@ -1070,7 +1070,7 @@ test('a check can enqueue while the first note is in flight, even if the send fa
 })
 
 /** Two alerts about the same invariant, raised in the same millisecond. */
-function storedPair(on: On, sendingSince?: number) {
+function alertPair(sendingSince?: number) {
   const first = {
     reference: 'invariant 1',
     alert: 'First.',
@@ -1080,10 +1080,29 @@ function storedPair(on: On, sendingSince?: number) {
     answer: null,
   }
   const second = { ...first, alert: 'Second.', evidence: 'Second act.', note: 'Second note.' }
-  mock.store(on, {
-    'session:session-a': { savedAt: 1, record: { v: 1, current: first, queue: [second], sendingSince } },
-  })
+  return { v: 1, current: first, queue: [second], sendingSince }
 }
+
+function storedPair(on: On, sendingSince?: number) {
+  mock.store(on, { 'session:session-a': { savedAt: 1, record: alertPair(sendingSince) } })
+}
+
+test('a hot reload redraws a stalled send at its original deadline', async ($, on) => {
+  const { clock } = world(on, () => 'verdict: none')
+  // The host kept the session state. The copy that started the send is gone.
+  const value = alertPair(clock.now() - 4 * 60 * 1000)
+  on('state.get', () => ({ value: { value, version: 1 } }))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await rowLines(ui))[2]).toContain('Sending…')
+  await clock.advance(59_999)
+  await settle(clock)
+  expect((await rowLines(ui))[2]).toContain('Sending…')
+  await clock.advance(1)
+  await settle(clock)
+  expect((await rowLines(ui))[2]).toContain('Tell the agent')
+  expect((await rowLines(ui))[1]).toBe('First.')
+  await ui.unmount()
+})
 
 for (const refused of [true, false]) {
   test(`a late ${refused ? 'refusal' : 'success'} cannot undo dismissal of a stalled send`, async ($, on) => {

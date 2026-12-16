@@ -529,13 +529,13 @@ function sameReference(a: string, b: string): boolean {
 }
 
 /** Waiting alerts also count, even when they fall outside the check's list. */
-export function wasShown(
+function previousAlert(
   record: CourseKeeperSession,
   reference: string,
   evidence: string,
-): boolean {
+): CourseKeeperAlert | undefined {
   // A record from before 0.6.1 can hold evidence with the model's `\"`.
-  return sessionAlerts(record).some(
+  return sessionAlerts(record).find(
     a =>
       sameReference(a.reference, reference) &&
       same(unescapeQuotes(a.evidence), unescapeQuotes(evidence), 'evidence'),
@@ -581,10 +581,12 @@ export function applyReply(
   if (reply.verdict === 'none') {
     return withOutcome(record, 'verdict: none', now)
   }
-  if (wasShown(record, reply.reference, reply.evidence)) {
+  const previous = previousAlert(record, reply.reference, reply.evidence)
+  if (previous !== undefined) {
+    const state = record.queue.includes(previous) ? 'waiting' : 'shown'
     return withOutcome(
       record,
-      `verdict: deviation (${reply.reference}), already shown`,
+      `verdict: deviation (${reply.reference}), already ${state}`,
       now,
     )
   }

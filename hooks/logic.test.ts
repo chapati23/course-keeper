@@ -49,7 +49,6 @@ import {
   formatInstructions,
   holdsQuote,
   quotedRow,
-  wasShown,
   hasNumberedItems,
   invariantTitle,
   fileName,
@@ -156,7 +155,8 @@ describe('the check reply', () => {
       alerts: [alertOf({ evidence: String.raw`call Decimal(\"0.19\") here` })],
     }
 
-    expect(wasShown(record, 'invariant 2', 'call Decimal("0.19") here')).toBe(true)
+    const reply = { ...alertOf({ evidence: 'call Decimal("0.19") here' }), verdict: 'deviation' as const }
+    expect(applyReply(record, reply, 2000).outcome).toContain('already shown')
   })
 
     test('a backslash that is not before a quote stays', () => {
@@ -1000,7 +1000,8 @@ describe('unanswered alerts', () => {
     }
     record = normalizeRecord(record)
     expect(formatAlerts(record).split('\n')).toHaveLength(MAX_ALERTS + 1)
-    expect(wasShown(record, 'invariant 2', 'act 0')).toBe(true)
+    const repeat = { ...alertOf({ evidence: 'act 0' }), verdict: 'deviation' as const }
+    expect(applyReply(record, repeat, 2000).outcome).toContain('already shown')
     for (let i = 0; i < MAX_ALERTS + 2; i++) {
       expect(record.current?.evidence).toBe(`act ${i}`)
       record = answerCurrent(record, 'dismissed')

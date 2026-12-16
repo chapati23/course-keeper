@@ -7,7 +7,7 @@
 // prompt. The only event it changes is `session.compact`, where it adds to
 // the summarizer's instructions.
 
-import type { Elements, EngineInterface, Register, SessionRepo } from 'claude-code'
+import type { Elements, EngineInterface, Register, SessionRepo, Timer } from 'claude-code'
 
 import type { CourseKeeperAlert, CourseKeeperSession } from '../types'
 import {
@@ -1786,9 +1786,6 @@ async function tell($: $, id: string, shown: CourseKeeperAlert) {
   })
   if (!claimed) return
 
-  // The host caches the row. The passage of time alone does not redraw
-  // “Sending…” when the buttons start taking presses again.
-  const redraw = $.clock.after(CHECK_STALE_MS, () => $.ui.invalidate('ui.render'))
   let isSent = false
   try {
     // Framed by the engine as "The course-keeper plugin sent a message",
@@ -1797,8 +1794,6 @@ async function tell($: $, id: string, shown: CourseKeeperAlert) {
     isSent = result.drop === undefined
   } catch {
     isSent = false
-  } finally {
-    redraw.cancel()
   }
   const updated = await change($, id, r => {
     if (!isCurrent(r, shown) || r.sendingSince !== started) return r
@@ -2050,16 +2045,29 @@ export const register: Register = (on, options) => {
     isTextDisplayOnly: true,
   }))
 
+  // The host caches the row and keeps session state across a hot reload.
+  // The copy drawing “Sending…” must also redraw it when the claim expires.
+  const sendRedraws = new Map<string, Timer>()
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     let tree: JSX.Element | undefined
     try {
       if (!e.props.hasSurvey) {
         const id = await $.session.id()
         const { record: held } = await load($, id)
+        const remaining = held.sendingSince === undefined
+          ? 0
+          : held.sendingSince + CHECK_STALE_MS - await $.clock.now()
+        sendRedraws.get(id)?.cancel()
+        sendRedraws.delete(id)
+        if (remaining > 0) {
+          sendRedraws.set(id, $.clock.after(remaining, () => {
+            sendRedraws.delete(id)
+            $.ui.invalidate('ui.render')
+          }))
+        }
         const shown = held.current
         if (shown !== null) {
-          const sending = held.sendingSince !== undefined && isCheckRunning(held.sendingSince, await $.clock.now())
-          const tellLabel = sending ? 'Sending…' : 'Tell the agent'
+          const tellLabel = remaining > 0 ? 'Sending…' : 'Tell the agent'
           if (e.surface !== 'terminal') {
             // The app draws the frame: a character frame sized in terminal
             // cells does not line up in a proportional font.
