@@ -105,7 +105,7 @@ The row has four buttons:
   - If the plugin stops mid-send, you can answer the alert again after five minutes or restart the session. Course Keeper never retries on its own. Check the conversation before sending again.
 - `2 Details` shows or hides one more part: the note, the text that "Tell the agent" sends.
 - `3 False alarm` asks you to press it again ("Confirm false alarm"). The second press closes the alert and records that this is no deviation, or that you wanted it. Course Keeper suppresses the same reference and evidence while the alert is in the session history.
-- `4 Dismiss` closes the alert.
+- `0 Dismiss` closes the alert.
 
 In the terminal, press ctrl+x tab (or click the row) to give the row the keyboard, then press a number. In the desktop app, click a button.
 

@@ -20,7 +20,7 @@ This directory is the maintained source for verifying what a person can do with 
 - After `control send`, match answers with `--after` the newest echo, for example `--after "❯ /course-keeper off"`.
 - Terminal: read the alert row with `--visible`. Claude Code clears the scrollback when the row appears.
 - Desktop: read the card with `--row`, and with `control screen RUN --tree` when a detail matters.
-- Press a button with `control press RUN <button>`: a digit `1` to `4` in the terminal, a part of the label or `dismiss` on a desktop run.
+- Press a button with `control press RUN <button>`: `1`, `2`, `3` or `0` in the terminal, a part of the label or `dismiss` on a desktop run.
 
 ## Proof and skip reporting
 

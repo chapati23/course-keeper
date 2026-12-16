@@ -346,7 +346,7 @@ const TOP = (banner: string) => {
 }
 const BOTTOM = '─'.repeat(80)
 const ACTIONS =
-  '  1: Tell the agent · 2: Details · 3: False alarm · 4: Dismiss · ctrl+x tab'
+  '  1: Tell the agent · 2: Details · 3: False alarm · 0: Dismiss · ctrl+x tab'
 
 /** The row for DEVIATION with the test's VISION. */
 const ROW = [
@@ -545,7 +545,7 @@ test('False alarm asks for a second press before it records the answer', async (
   expect(await status($)).toContain('Answer: dismissed')
 })
 
-test('Dismiss is on key 4 and False alarm on key 3, which later checks read as a false alarm', async ($, on) => {
+test('Dismiss is on key 0 and False alarm on key 3, which later checks read as a false alarm', async ($, on) => {
   const { clock, forks, notified } = world(on, () => DEVIATION)
 
   await personTypes($, 'ok')
@@ -559,7 +559,7 @@ test('Dismiss is on key 4 and False alarm on key 3, which later checks read as a
   ])
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Button', key: 'dismiss' }))?.props.hotkey).toBe('4')
+  expect((await ui.find({ type: 'Button', key: 'dismiss' }))?.props.hotkey).toBe('0')
   expect((await ui.find({ type: 'Button', key: 'false-alarm' }))?.props.hotkey).toBe('3')
   await ui.press({ key: 'false-alarm' })
   await ui.press({ key: 'false-alarm' })
@@ -1017,7 +1017,7 @@ test('a second alert waits on desktop through confirmation and a duplicate check
   expect(rows[2]).toContain('Hide detailsConfirm false alarmCourse Keeper · 1 waiting')
   expect(rows.join('\n')).toContain(END.answer)
   const compact = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, maxRows: 5 } })
-  expect((await rowLines(compact))[0]).toContain('4: Dismiss · ctrl+x tab · 1 waiting')
+  expect((await rowLines(compact))[0]).toContain('0: Dismiss · ctrl+x tab · 1 waiting')
   await compact.unmount()
 
   await ui.press({ key: 'false-alarm' })

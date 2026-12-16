@@ -2163,7 +2163,7 @@ export const register: Register = (on, options) => {
               <Button
                 key="dismiss"
                 plain
-                hotkey="4"
+                hotkey="0"
                 label="Dismiss"
                 role="dismiss"
                 onPress={() =>

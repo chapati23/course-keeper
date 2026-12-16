@@ -100,7 +100,7 @@ def row_shows(run, a, label, title, shown=None):
                  "What it should do instead: " + a["instead"],
                  quoted(shown or a["evidence"]),
                  "1: Tell the agent", "2: Details", "3: False alarm",
-                 "4: Dismiss \u00b7 ctrl+x tab"):
+                 "0: Dismiss \u00b7 ctrl+x tab"):
         expect(has(view, text), f"row text {text!r}", text, view)
     return view
 
@@ -262,7 +262,7 @@ def alerts(run):
                             "the store keeps the evidence with its Markdown marks, as the "
                             "check gave it", save="store-4")
     focus_row(run, "focus-5")
-    run.keys("4")
+    run.keys("0")
     row_gone(run, ALERT_4, "dismissed-row-gone")
     run.wait_store(lambda r: answered(r, ALERT_4, "dismissed") and r["current"] is None,
                    "alert 4 answered 'dismissed'", save="store-dismissed")

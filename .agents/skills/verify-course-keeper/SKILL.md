@@ -83,7 +83,7 @@ Type what a person types, script what the model answers, and read the result. Us
 | Command | What it does |
 | --- | --- |
 | `control send RUN TEXT` | Enters `TEXT` as a person does: typed at the terminal prompt, or sent in the app's message format on a desktop run. Returns when the session took it. |
-| `control press RUN <button>` | Presses one drawn button of the alert and prints its label. Terminal: the hotkey `1` to `4` or a part of the label. Desktop: a part of the label, or `dismiss` for the ✕. Exits 1 and lists the drawn buttons when there is no such button. |
+| `control press RUN <button>` | Presses one drawn button of the alert and prints its label. Terminal: a hotkey (`1`, `2`, `3` or `0`) or part of the label. Desktop: a part of the label, or `dismiss` for the ✕. Exits 1 and lists the drawn buttons when there is no such button. |
 | `control wait RUN TEXT [--after MARK] [--visible] [--gone] [--timeout S] [--save LABEL]` | Polls the screen for `TEXT`. `--after` matches only after the last `MARK`, and fails when `MARK` never appears. `--visible` (terminal) reads the visible pane only; `--row` (desktop) reads the alert only. |
 | `control screen RUN [--visible \| --row] [--tree] [--save LABEL]` | Prints what the person is shown. On a desktop run this is the harness's text of the transcript and of the card; `--tree` prints the raw card. |
 | `control reply RUN --when SUBSTRING (--text T \| --file F) [--model M] [--unless S] [--times N] [--delay S]` | Adds a scripted reply for model requests whose last user message holds `SUBSTRING`. Prints `rule N`. |
@@ -95,7 +95,7 @@ Type what a person types, script what the model answers, and read the result. Us
 Stable handles:
 
 - Commands: `/course-keeper`, `/course-keeper check`, `/course-keeper off`, `/course-keeper on`, `/course-keeper forget <n>`, `/course-keeper learn`, `/course-keeper learn <words>`, `/course-keeper learn yes`, `/course-keeper learn cancel`, `/course-keeper init`, `/course-keeper init drop <n>`, `/course-keeper init yes`, `/course-keeper init cancel`.
-- Terminal row buttons: `1: Tell the agent`, `2: Details`, `3: False alarm` (then `3: Confirm false alarm`), `4: Dismiss`.
+- Terminal row buttons: `1: Tell the agent`, `2: Details`, `3: False alarm` (then `3: Confirm false alarm`), `0: Dismiss`.
 - Desktop card buttons: `Tell the agent`, `Details` (then `Hide details`), `False alarm` (then `Confirm false alarm`), and the ✕.
 - A command answer starts with `course-keeper:` under the echo `❯ /course-keeper …`. An agent answer starts with `⏺`.
 
