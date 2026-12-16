@@ -353,7 +353,8 @@ function canonicalReference(field: string): string | undefined {
   const quoted = quotedText(field, REFERENCE.words)
   const words = (quoted === undefined ? undefined : unescapeQuotes(quoted))
     ?.replace(/(?<!\.)\.$/, '')
-    .replace(/^([*_]+)(.*)\1$/, '$2')
+    // Markdown has at most three such marks on a side; without a limit a long run of them takes cubic time.
+    .replace(/^([*_]{1,3})(.*)\1$/, '$2')
     .trim()
     .replace(/(?<!\.)\.$/, '')
     .trim()
@@ -1056,8 +1057,22 @@ export function fileNames(options: { invariantsFile?: unknown; antiPatternsFile?
   }
 }
 
-const DIRECTIVE =
-  /^[ \t]*<!--[ \t]*course-keeper:[ \t]*anti-patterns[ \t]*=[ \t]*(.*?)[ \t]*-->[ \t]*\r?$/i
+const DIRECTIVE_START = /^[ \t]*<!--[ \t]*course-keeper:[ \t]*anti-patterns[ \t]*=/i
+
+/**
+ * The name in a line that is the anti-patterns comment alone; undefined for
+ * any other line. One pattern for the whole line would take cubic time on a
+ * long run of spaces, so the end of the comment is searched on its own.
+ */
+function directiveValue(line: string): string | undefined {
+  const start = DIRECTIVE_START.exec(line)?.[0]
+  const end = line.lastIndexOf('-->')
+  if (start === undefined || end < start.length || !/^[ \t]*\r?$/.test(line.slice(end + 3))) return undefined
+  const value = line.slice(start.length, end)
+
+  // A lone carriage return is a line break: the comment stands on one line.
+  return value.includes('\r') ? undefined : value
+}
 
 /**
  * True when a relative path that a project chooses may be read for it: it
@@ -1100,7 +1115,7 @@ export function antiPatternsDirective(
     .replace(/^\uFEFF/, '')
     .split('\n')
     .find(line => !/^[ \t]*\r?$/.test(line))
-  const value = first === undefined ? undefined : DIRECTIVE.exec(first)?.[1]
+  const value = first === undefined ? undefined : directiveValue(first)
   if (value === undefined) return undefined
   const name = fileName(value, '')
 
@@ -1996,7 +2011,7 @@ export function addSentence(
   const target = highest + 1
 
   return {
-    text: `${vision.replace(/\s+$/, '')}\n\n${target}. ${sentence}\n`,
+    text: `${vision.trimEnd()}\n\n${target}. ${sentence}\n`,
     target,
     isNew: true,
   }
@@ -2015,7 +2030,7 @@ export const ANTI_PATTERNS_NOTE =
 export function visionField(vision: string, antiPatterns: string | undefined): string {
   if (antiPatterns === undefined || antiPatterns.trim() === '') return vision
 
-  return `${vision.replace(/\s+$/, '')}\n\n${ANTI_PATTERNS_HEADING}\n${ANTI_PATTERNS_NOTE}\n\n${antiPatterns}`
+  return `${vision.trimEnd()}\n\n${ANTI_PATTERNS_HEADING}\n${ANTI_PATTERNS_NOTE}\n\n${antiPatterns}`
 }
 
 /**
@@ -2053,7 +2068,7 @@ export function numbersAsBullets(text: string): string {
 export function withPersonalPart(project: string, personal: string | undefined): string {
   if (personal === undefined) return project
 
-  return `${project.replace(/\s+$/, '')}\n\n${PERSONAL_HEADING}\n\n${numbersAsBullets(personal.replace(/^(?:[ \t]*\r?\n)+/, ''))}`
+  return `${project.trimEnd()}\n\n${PERSONAL_HEADING}\n\n${numbersAsBullets(personal.replace(/^(?:[ \t]*\r?\n)+/, ''))}`
 }
 
 const ANY_HEADING = /^#{1,6}(\s|$)/
@@ -2072,7 +2087,7 @@ export function addAntiPattern(antiPatterns: string, n: number, sentence: string
   const fenced = fencedLines(lines)
   const at = lines.findIndex((line, i) => !fenced[i] && own.test(line))
   if (at < 0) {
-    const kept = antiPatterns.replace(/\s+$/, '')
+    const kept = antiPatterns.trimEnd()
 
     return `${kept === '' ? '' : `${kept}\n\n`}## ${n}.\n\n${bullet}\n`
   }
