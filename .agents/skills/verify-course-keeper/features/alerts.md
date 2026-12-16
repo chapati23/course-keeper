@@ -57,7 +57,9 @@ Run `journeys/alerts` for the whole recipe. It raises a second alert before send
 - With an empty prompt, the number keys pressed the buttons even without ctrl+x tab. `docs/reference.md` says to give the row the keyboard first. The recipes follow the documented path.
 - To test a removed shortcut, start with an empty prompt and focus the row. Send the digit with `control keys`. `control press` rejects a missing button before sending the key.
 
-  On Claude Code 2.1.348, wait for the digit in the visible prompt before checking that the current alert and queue are unchanged. For example, after sending `4`, run `control wait "$RUN" '❯ 4' --visible`. If the wait fails, inspect the screen before continuing.
+  On Claude Code 2.1.348, wait for the digit in the visible prompt before checking that the current alert and queue are unchanged. For example, after sending `4`, run `control wait "$RUN" '❯ 4' --visible`.
+
+  If the wait fails, stop and report the removed shortcut as unverified. The unchanged queue alone does not prove that Claude Code received the key.
 
   Once you see the digit on the input line, remove it with `control keys "$RUN" BSpace`. Repeat the wait with `--visible --gone`, then use `control press` for the next button.
 
