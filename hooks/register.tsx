@@ -11,6 +11,7 @@ import type { Elements, EngineInterface, Register, SessionRepo } from 'claude-co
 
 import type { CourseKeeperAlert, CourseKeeperSession } from '../types'
 import {
+  CHECK_STALE_MS,
   GIVE_WORDS,
   addDraftSentence,
   addInstructions,
@@ -1785,6 +1786,9 @@ async function tell($: $, id: string, shown: CourseKeeperAlert) {
   })
   if (!claimed) return
 
+  // The host caches the row. The passage of time alone does not redraw
+  // “Sending…” when the buttons start taking presses again.
+  const redraw = $.clock.after(CHECK_STALE_MS, () => $.ui.invalidate('ui.render'))
   let isSent = false
   try {
     // Framed by the engine as "The course-keeper plugin sent a message",
@@ -1793,6 +1797,8 @@ async function tell($: $, id: string, shown: CourseKeeperAlert) {
     isSent = result.drop === undefined
   } catch {
     isSent = false
+  } finally {
+    redraw.cancel()
   }
   const updated = await change($, id, r => {
     if (!isCurrent(r, shown) || r.sendingSince !== started) return r

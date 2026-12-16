@@ -1085,35 +1085,44 @@ function storedPair(on: On, sendingSince?: number) {
   })
 }
 
-test('a stalled send cannot lock the queue or undo a later dismissal', async ($, on) => {
-  let release = (_: boolean) => {}
-  const pending = new Promise<boolean>(resolve => {
-    release = resolve
-  })
-  const { clock, submitted, toasts } = world(on, () => 'verdict: none', 'none', {
-    store: false, refuse: () => pending,
-  })
-  storedPair(on)
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const sending = ui.press({ key: 'tell' })
-  await settle(clock)
-  expect((await rowLines(ui))[2]).toContain('Sending…')
-  await ui.press({ key: 'dismiss' })
-  expect((await rowLines(ui))[1]).toBe('First.')
+for (const refused of [true, false]) {
+  test(`a late ${refused ? 'refusal' : 'success'} cannot undo dismissal of a stalled send`, async ($, on) => {
+    let release = (_: boolean) => {}
+    const pending = new Promise<boolean>(resolve => {
+      release = resolve
+    })
+    const { clock, submitted, toasts } = world(on, () => 'verdict: none', 'none', {
+      store: false, refuse: () => pending,
+    })
+    storedPair(on)
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const sending = ui.press({ key: 'tell' })
+    await settle(clock)
+    expect((await rowLines(ui))[2]).toContain('Sending…')
+    await ui.press({ key: 'dismiss' })
+    expect((await rowLines(ui))[1]).toBe('First.')
 
-  // The host can keep the state of a plugin worker that stopped mid-send.
-  await clock.advance(5 * 60 * 1000)
-  await ui.press({ key: 'dismiss' })
-  expect((await rowLines(ui))[1]).toBe('Second.')
-  release(true)
-  await sending
-  await settle(clock)
-  expect((await rowLines(ui))[1]).toBe('Second.')
-  expect(await status($)).toContain('First. Answer: dismissed.')
-  expect(toasts).toEqual([])
-  expect(submitted).toEqual([])
-  await ui.unmount()
-})
+    // The host can keep the state of a plugin worker that stopped mid-send.
+    await clock.advance(5 * 60 * 1000)
+    await settle(clock)
+    expect((await rowLines(ui))[2]).toContain('Tell the agent')
+    await ui.press({ key: 'dismiss' })
+    expect((await rowLines(ui))[1]).toBe('Second.')
+    release(refused)
+    await sending
+    await settle(clock)
+    expect((await rowLines(ui))[1]).toBe('Second.')
+    const text = await status($)
+    expect(text).toContain('First. Answer: dismissed.')
+    expect(text).toContain('Second. Answer: none yet.')
+    expect(toasts).toEqual([])
+    expect(submitted).toEqual(refused ? [] : [{
+      origin: 'plugin',
+      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.',
+    }])
+    await ui.unmount()
+  })
+}
 
 test('a restart recovers an interrupted send and the waiting alert from the session store', async ($, on) => {
   const { clock, submitted, notified } = world(on, () => 'verdict: none', 'none', { store: false })
