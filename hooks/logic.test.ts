@@ -11,6 +11,7 @@ import {
   DEFAULT_INVARIANTS_FILE,
   LEARN_LIMITS,
   LIMITS,
+  MAX_ALERTS,
   MAX_INSTRUCTIONS,
   MAX_INSTRUCTION_LENGTH,
   NO_ALERTS,
@@ -26,6 +27,7 @@ import {
   alertHeadline,
   alertRule,
   alertSubject,
+  answerCurrent,
   antiPatternsDirective,
   applyReply,
   catchText,
@@ -47,7 +49,6 @@ import {
   formatInstructions,
   holdsQuote,
   quotedRow,
-  wasShown,
   hasNumberedItems,
   invariantTitle,
   fileName,
@@ -67,7 +68,6 @@ import {
   parseLearnReply,
   personCountAt,
   removeWithdrawn,
-  restoreUnsent,
   sessionExcerpt,
   shouldExtract,
   statusText,
@@ -155,7 +155,8 @@ describe('the check reply', () => {
       alerts: [alertOf({ evidence: String.raw`call Decimal(\"0.19\") here` })],
     }
 
-    expect(wasShown(record, 'invariant 2', 'call Decimal("0.19") here')).toBe(true)
+    const reply = { ...alertOf({ evidence: 'call Decimal("0.19") here' }), verdict: 'deviation' as const }
+    expect(applyReply(record, reply, 2000).outcome).toContain('already shown')
   })
 
     test('a backslash that is not before a quote stays', () => {
@@ -621,17 +622,29 @@ describe('the duplicate-alert rule', () => {
     expect(applyReply(record, parseCheckReply(DEVIATION), 2000).shown).toBeUndefined()
   })
 
-  test('new evidence is a new alert and replaces the current one', () => {
-    const record = { ...emptyRecord(), current: alertOf({ evidence: 'other words' }) }
-    const done = applyReply(record, parseCheckReply(DEVIATION), 2000)
+  test('new evidence waits without interrupting Details or a false alarm confirmation', () => {
+    const first = alertOf({ evidence: 'other words' })
+    const record = { ...emptyRecord(), current: first, showDetails: true, confirmFalseAlarm: true }
+    const reply = parseCheckReply(DEVIATION)
+    const done = applyReply(record, reply, 2000, 'One price service')
 
     expect(done.shown?.shownAt).toBe(2000)
-    expect(done.record.current?.evidence).toBe(
-      'I will add a fallback price table in the client.',
-    )
-    expect(done.record.alerts).toEqual([
-      alertOf({ evidence: 'other words', answer: 'replaced by a newer alert' }),
-    ])
+    expect(done.record.current).toEqual(first)
+    expect(done.record.queue).toEqual([done.shown])
+    expect(done.record.queue[0]?.title).toBe('One price service')
+    expect(done.record.showDetails).toBe(true)
+    expect(done.record.confirmFalseAlarm).toBe(true)
+    expect(done.record.alerts).toEqual([])
+
+    const repeated = applyReply(normalizeRecord(done.record), reply, 3000)
+    expect(repeated.shown).toBeUndefined()
+    expect(repeated.record.queue).toEqual([done.shown])
+    const next = answerCurrent(repeated.record, 'intended')
+    expect(next.alerts).toEqual([{ ...first, answer: 'intended' }])
+    expect(next.current).toEqual(done.shown)
+    expect(next.queue).toEqual([])
+    expect(next.showDetails).toBe(false)
+    expect(next.confirmFalseAlarm).toBeUndefined()
   })
 
   test('a new alert keeps the title it is given', () => {
@@ -945,28 +958,75 @@ describe('the person decision', () => {
   })
 })
 
-describe('a note that did not reach the agent', () => {
-  test('the alert is shown again', () => {
-    const record = { ...emptyRecord(), alerts: [alertOf({ answer: 'told the agent' })] }
+describe('unanswered alerts', () => {
+  test('checks and status list waiting alerts once, and answers advance in order across reloads', () => {
+    const first = alertOf({ evidence: 'first', alert: 'First.' })
+    const second = alertOf({ evidence: 'second', alert: 'Second.', shownAt: 2000 })
+    const third = alertOf({ evidence: 'third', alert: 'Third.', shownAt: 3000 })
+    const record = normalizeRecord({
+      ...emptyRecord(), current: first, queue: [second, { bad: true }, third],
+    })
 
-    expect(restoreUnsent(record, 1000)).toEqual({ ...emptyRecord(), current: alertOf() })
-  })
-
-  test('with a newer alert shown, the older one counts as replaced', () => {
-    const record = {
-      ...emptyRecord(),
-      alerts: [alertOf({ answer: 'told the agent' })],
-      current: alertOf({ shownAt: 2000 }),
-    }
-
-    expect(restoreUnsent(record, 1000).alerts).toEqual([
-      alertOf({ answer: 'replaced by a newer alert' }),
+    expect(formatAlerts(record).split('\n')).toEqual([
+      '1. invariant 2: First. Evidence: "first". The person\'s answer: none yet.',
+      '2. invariant 2: Second. Evidence: "second". The person\'s answer: none yet.',
+      '3. invariant 2: Third. Evidence: "third". The person\'s answer: none yet.',
     ])
+    const status = statusText(record, undefined)
+    expect(status).toContain('Current alert: First.')
+    expect(status).toContain('2. invariant 2: Second. Waiting.')
+    expect(status).toContain('3. invariant 2: Third. Waiting.')
+    expect(status).not.toContain('replaced')
+
+    const next = normalizeRecord(answerCurrent(record, 'dismissed'))
+    expect(next.current).toEqual(second)
+    expect(next.queue).toEqual([third])
+    const last = normalizeRecord(answerCurrent(next, 'told the agent'))
+    expect(last.current).toEqual(third)
+    expect(last.queue).toEqual([])
+    const done = answerCurrent(last, 'intended')
+    expect(done.current).toBeNull()
+    expect(done.alerts.map(a => [a.evidence, a.answer])).toEqual([
+      ['first', 'dismissed'], ['second', 'told the agent'], ['third', 'intended'],
+    ])
+    expect(answerCurrent(done, 'dismissed')).toBe(done)
   })
 
-  test('another answer is left alone', () => {
-    const record = { ...emptyRecord(), alerts: [alertOf({ answer: 'dismissed' })] }
-    expect(restoreUnsent(record, 1000)).toBe(record)
+  test('the history limit does not evict the alert in view or any waiting behind it', () => {
+    let record = emptyRecord()
+    for (let i = 0; i < MAX_ALERTS + 2; i++) {
+      const reply = parseCheckReply(DEVIATION.replace(/evidence: .*/, `evidence: "act ${i}"`))
+      record = applyReply(record, reply, i).record
+    }
+    record = normalizeRecord(record)
+    expect(formatAlerts(record).split('\n')).toHaveLength(MAX_ALERTS + 1)
+    const repeat = { ...alertOf({ evidence: 'act 0' }), verdict: 'deviation' as const }
+    expect(applyReply(record, repeat, 2000).outcome).toContain('already shown')
+    for (let i = 0; i < MAX_ALERTS + 2; i++) {
+      expect(record.current?.evidence).toBe(`act ${i}`)
+      record = answerCurrent(record, 'dismissed')
+    }
+    expect(record.current).toBeNull()
+    expect(record.alerts).toHaveLength(MAX_ALERTS)
+    expect(record.alerts[0]?.evidence).toBe('act 2')
+  })
+
+  test('an old record recovers replaced alerts without reopening any answer the person gave', () => {
+    const lost = alertOf({ evidence: 'lost', answer: 'replaced by a newer alert' })
+    const answered = alertOf({ evidence: 'answered', answer: 'told the agent', shownAt: 2000 })
+    const old = { v: 1, alerts: [lost, answered], current: null }
+    const resumed = normalizeRecord(old)
+    expect(resumed.current).toEqual({ ...lost, answer: null })
+    expect(resumed.alerts).toEqual([answered])
+    expect(resumed.queue).toEqual([])
+    expect(normalizeRecord(answerCurrent(resumed, 'dismissed')).current).toBeNull()
+
+    const current = alertOf({ evidence: 'still open', shownAt: 3000 })
+    const visible = normalizeRecord({ ...old, current, showDetails: true })
+    expect(visible.current).toEqual(current)
+    expect(visible.showDetails).toBe(true)
+    expect(visible.queue).toEqual([{ ...lost, answer: null }])
+    expect(normalizeRecord(visible)).toEqual(visible)
   })
 })
 
@@ -1014,6 +1074,7 @@ describe('stored records', () => {
       // The record has no withdrawn list: it was written before there was one.
       withdrawn: [],
       alerts: [alertOf({ answer: 'intended' })],
+      queue: [],
       current: alertOf(),
       showDetails: true,
       lastCheck: null,

@@ -4,7 +4,8 @@
 
 /**
  * The person's answer to an alert. `intended` is the stored value of the
- * button "False alarm"; it keeps its old name so old records stay valid.
+ * button "False alarm". Older versions also stored a replacement as an
+ * answer. The reader moves those alerts back to the queue.
  */
 export type CourseKeeperAnswer =
   | 'intended'
@@ -12,7 +13,7 @@ export type CourseKeeperAnswer =
   | 'dismissed'
   | 'replaced by a newer alert'
 
-/** One alert shown to the person, with the person's answer once given. */
+/** One alert raised by a check, with the person's answer once given. */
 export type CourseKeeperAlert = {
   /**
    * `invariant <number>`, `invariant "<the invariant's own words>"` (a vision
@@ -37,9 +38,9 @@ export type CourseKeeperAlert = {
   evidence: string
   /** The text for the agent, sent only when the person asks. */
   note: string
-  /** When the alert was shown, in milliseconds since the epoch. */
+  /** When the check raised the alert, in milliseconds since the epoch. */
   shownAt: number
-  /** The person's answer; null while the alert is still shown. */
+  /** Null while the alert is on screen or waiting for its turn. */
   answer: CourseKeeperAnswer | null
 }
 
@@ -145,6 +146,10 @@ export type CourseKeeperSession = {
   alerts: CourseKeeperAlert[]
   /** The alert shown now, if any. */
   current: CourseKeeperAlert | null
+  /** Unanswered alerts behind the current one, oldest first. */
+  queue: CourseKeeperAlert[]
+  /** When the current note's send started. A worker can stop before it finishes. */
+  sendingSince?: number
   /** True while the person has opened the note with Details. */
   showDetails: boolean
   /**

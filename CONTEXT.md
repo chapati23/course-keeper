@@ -41,7 +41,7 @@ One comparison of a session's work with the invariants and the standing instruct
 _Avoid_: scan, review, audit
 
 **Alert**:
-The short message shown to the person when a check finds a deviation. It cites the invariant by its number, or quotes the invariant's own words when it has no number, or quotes the standing instruction.
+The short message a check raises when it finds a deviation. It cites the invariant by its number, quotes an unnumbered invariant or quotes a standing instruction. If an alert is already open, the new one waits its turn.
 _Avoid_: warning, notification, heads-up
 
 **Note**:

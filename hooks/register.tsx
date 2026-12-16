@@ -7,10 +7,11 @@
 // prompt. The only event it changes is `session.compact`, where it adds to
 // the summarizer's instructions.
 
-import type { Elements, EngineInterface, Register, SessionRepo } from 'claude-code'
+import type { Elements, EngineInterface, Register, SessionRepo, Timer } from 'claude-code'
 
 import type { CourseKeeperAlert, CourseKeeperSession } from '../types'
 import {
+  CHECK_STALE_MS,
   GIVE_WORDS,
   addDraftSentence,
   addInstructions,
@@ -63,7 +64,6 @@ import {
   parseLearnReply,
   personCountAt,
   removeWithdrawn,
-  restoreUnsent,
   ruleLine,
   sessionExcerpt,
   shouldExtract,
@@ -139,9 +139,8 @@ async function load(
       ? stored.record
       : undefined
 
-  // A check, a learn step or an init step that was in flight before the
-  // restart is not running now.
-  const { learningSince: _, initSince: _init, ...rest } = normalizeRecord(record)
+  // A restart ends in-flight work, including any attempt to send a note.
+  const { learningSince: _, initSince: _init, sendingSince: _sending, ...rest } = normalizeRecord(record)
 
   return { record: { ...rest, checkingSince: null }, version: 0 }
 }
@@ -581,8 +580,8 @@ async function check($: $, trigger: 'turn' | 'command'): Promise<string> {
     }
   }
 
-  // At most one check in flight per session. The mark lives in `$.state`, so
-  // a hot reload keeps it; a mark older than CHECK_STALE_MS counts as lost.
+  // A hot reload keeps the mark in `$.state`. Once it reaches CHECK_STALE_MS
+  // a new check can take over, and the old reply cannot raise an alert.
   const started = await $.clock.now()
   let isBusy = false
   await change($, id, r => {
@@ -660,7 +659,7 @@ async function runCheck(
   const now = await $.clock.now()
   let outcome = ''
   let shown: CourseKeeperAlert | undefined
-  await change($, id, r => {
+  const updated = await change($, id, r => {
     // A check that took longer than CHECK_STALE_MS lost its in-flight mark,
     // and a newer check may have started and shown its own alert since.
     // The status keeps the newer check's outcome.
@@ -687,7 +686,7 @@ async function runCheck(
   })
   if (shown !== undefined) {
     try {
-      await $.ui.notify(shown.alert, { title: alertHeadline(shown) })
+      await $.ui.notify(shown.alert, { title: alertHeadline(shown, updated.queue.length > 0) })
     } catch {
       // No notification on this surface, or it was refused: the band shows it.
     }
@@ -1747,60 +1746,69 @@ function frameRows(
   return 2 * space + topRows + 1 + ruleRows + body + actions
 }
 
-/**
- * "False alarm": the first press asks for a second one, the second records
- * the answer. A false alarm tells later checks to skip the deviation, so one
- * stray key does not record it.
- */
-async function falseAlarm($: $, id: string, shownAt: number) {
-  return change($, id, r => {
-    if (r.current?.shownAt !== shownAt) return r
-
-    return r.confirmFalseAlarm === true
-      ? answerCurrent(r, 'intended')
-      : { ...r, confirmFalseAlarm: true }
-  })
-}
-
-/** Answers the current alert, if it is still the one the person saw. */
-async function answer(
-  $: $,
-  id: string,
-  shownAt: number,
-  kind: 'intended' | 'dismissed',
-) {
-  return change($, id, r =>
-    r.current?.shownAt === shownAt ? answerCurrent(r, kind) : r,
+/** Guard against a stale press even when two alerts have the same timestamp. */
+function isCurrent(r: CourseKeeperSession, shown: CourseKeeperAlert): boolean {
+  return (
+    r.current?.shownAt === shown.shownAt &&
+    r.current.reference === shown.reference &&
+    r.current.evidence === shown.evidence
   )
 }
 
-/**
- * "Tell the agent": records the answer, then sends the note. Only the press
- * that answered the alert sends it, so a second quick press sends nothing.
- * When the note does not enter the session, the alert is shown again.
- */
-async function tell($: $, id: string, shownAt: number) {
-  let alert: CourseKeeperAlert | undefined
-  await change($, id, r => {
-    alert = r.current?.shownAt === shownAt ? r.current : undefined
+/** A false alarm affects later checks, so it takes a second press to confirm. */
+async function answer(
+  $: $,
+  id: string,
+  shown: CourseKeeperAlert,
+  kind: 'intended' | 'dismissed',
+) {
+  const now = await $.clock.now()
+  return change($, id, r => {
+    if (!isCurrent(r, shown) || isCheckRunning(r.sendingSince ?? null, now)) return r
+    if (kind === 'intended' && !r.confirmFalseAlarm) return { ...r, confirmFalseAlarm: true }
 
-    return alert === undefined ? r : answerCurrent(r, 'told the agent')
+    return answerCurrent(r, kind)
   })
-  if (alert === undefined) return
+}
+
+/**
+ * Claim the alert once, even on a double press. Keep it on screen until the
+ * note enters the session so a refusal never exposes or displaces the next one.
+ */
+async function tell($: $, id: string, shown: CourseKeeperAlert) {
+  // Like a check, a send can leave a mark behind if the worker stops.
+  const started = await $.clock.now()
+  let claimed = false
+  await change($, id, r => {
+    claimed = isCurrent(r, shown) && !isCheckRunning(r.sendingSince ?? null, started)
+
+    return claimed ? { ...r, sendingSince: started } : r
+  })
+  if (!claimed) return
 
   let isSent = false
   try {
     // Framed by the engine as "The course-keeper plugin sent a message",
     // never as the person's words.
-    const result = await $.prompt.submit({ text: noteText(alert) })
+    const result = await $.prompt.submit({ text: noteText(shown) })
     isSent = result.drop === undefined
   } catch {
     isSent = false
   }
-  if (isSent) return
+  const updated = await change($, id, r => {
+    if (!isCurrent(r, shown) || r.sendingSince !== started) return r
+    if (isSent) return answerCurrent(r, 'told the agent')
+    const { sendingSince: _, ...rest } = r
 
-  await change($, id, r => restoreUnsent(r, shownAt))
-  $.ui.toast('Course Keeper could not send the note to the agent. The alert is shown again.')
+    return rest
+  })
+  if (!isSent && isCurrent(updated, shown) && updated.sendingSince === undefined) {
+    $.ui.toast('Course Keeper could not send the note to the agent. The alert stays open.')
+  }
+}
+
+function waiting(held: CourseKeeperSession): string {
+  return held.queue.length === 0 ? '' : ` · ${held.queue.length} waiting`
 }
 
 /**
@@ -1833,7 +1841,7 @@ function alertCard(
   id: string,
   held: CourseKeeperSession,
   shown: CourseKeeperAlert,
-  at: number,
+  tellLabel: string,
   maxRows: number,
 ): JSX.Element {
   const rule = alertRule(shown)
@@ -1885,7 +1893,7 @@ function alertCard(
           // The types promise a native close control for this role; the desktop
           // app drew none on 2.1.332, hence the ✕ child. Check again later.
           role="dismiss"
-          onPress={() => answer($, id, at, 'dismissed').catch(() => undefined)}
+          onPress={() => answer($, id, shown, 'dismissed').catch(() => undefined)}
         >
           {'\u2715'}
         </Button>
@@ -1895,8 +1903,8 @@ function alertCard(
         <Button
           key="tell"
           variant="primary"
-          label="Tell the agent"
-          onPress={() => tell($, id, at).catch(() => undefined)}
+          label={tellLabel}
+          onPress={() => tell($, id, shown).catch(() => undefined)}
         />
         <Button
           key="details"
@@ -1904,12 +1912,12 @@ function alertCard(
           onPress={async () => {
             try {
               const done = await change($, id, r =>
-                r.current?.shownAt === at ? { ...r, showDetails: !r.showDetails } : r,
+                isCurrent(r, shown) ? { ...r, showDetails: !r.showDetails } : r,
               )
               // The parts open under the buttons; bring them into the band's
               // view. The card is redrawn after the write, so the parts may
               // not exist yet: try again for about a second.
-              if (done.current?.shownAt === at && done.showDetails) {
+              if (isCurrent(done, shown) && done.showDetails) {
                 await retried(
                   () => $.ui.scroll({ to: { key: 'details-open' }, block: 'nearest' }),
                   () => $.clock.sleep(100),
@@ -1925,12 +1933,12 @@ function alertCard(
         <Button
           key="false-alarm"
           label={confirming ? 'Confirm false alarm' : 'False alarm'}
-          onPress={() => falseAlarm($, id, at).catch(() => undefined)}
+          onPress={() => answer($, id, shown, 'intended').catch(() => undefined)}
         />
         <Box flexGrow={1} />
         {/* The brand beside the wheel; the quoted rule already names the rule. */}
         <Text size="caption" dimColor>
-          Course Keeper
+          Course Keeper{waiting(held)}
         </Text>
       </Box>
       {tight && doing}
@@ -2037,19 +2045,33 @@ export const register: Register = (on, options) => {
     isTextDisplayOnly: true,
   }))
 
+  // The host caches the row and keeps session state across a hot reload.
+  // The copy drawing “Sending…” must also redraw it when the claim expires.
+  const sendRedraws = new Map<string, Timer>()
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     let tree: JSX.Element | undefined
     try {
       if (!e.props.hasSurvey) {
         const id = await $.session.id()
         const { record: held } = await load($, id)
+        const remaining = held.sendingSince === undefined
+          ? 0
+          : held.sendingSince + CHECK_STALE_MS - await $.clock.now()
+        sendRedraws.get(id)?.cancel()
+        sendRedraws.delete(id)
+        if (remaining > 0) {
+          sendRedraws.set(id, $.clock.after(remaining, () => {
+            sendRedraws.delete(id)
+            $.ui.invalidate('ui.render')
+          }))
+        }
         const shown = held.current
         if (shown !== null) {
-          const at = shown.shownAt
+          const tellLabel = remaining > 0 ? 'Sending…' : 'Tell the agent'
           if (e.surface !== 'terminal') {
             // The app draws the frame: a character frame sized in terminal
             // cells does not line up in a proportional font.
-            return alertCard($.ui.resolve(e), $, id, held, shown, at, e.props.maxRows)
+            return alertCard($.ui.resolve(e), $, id, held, shown, tellLabel, e.props.maxRows)
           }
           const { Box, Button, Text } = $.ui.resolve(e)
           // The frame is at most MAX_ROW_WIDTH cells wide, so that long
@@ -2058,8 +2080,8 @@ export const register: Register = (on, options) => {
           const banner = alertBanner(shown)
           const rule = alertRule(shown)
           const confirming = held.confirmFalseAlarm === true
-          // `── ▲ <banner> · Course Keeper ───…`, as one line of Texts.
-          const titled = `▲ ${banner} · Course Keeper`
+          const count = waiting(held)
+          const titled = `▲ ${banner} · Course Keeper${count}`
           const fill = ' ' + ruleLine(width - `── ${titled} `.length)
           // Text between the plain Buttons only separates them: it takes no
           // focus, and each Button keeps its hotkey.
@@ -2076,7 +2098,7 @@ export const register: Register = (on, options) => {
           const rows = (space: number) =>
             frameRows(
               width,
-              `── ▲ ${banner} · Course Keeper ──`,
+              `── ${titled} ──`,
               rule === undefined ? undefined : `${rule.label}: “${rule.words}”`,
               parts,
               space,
@@ -2109,9 +2131,9 @@ export const register: Register = (on, options) => {
                 key="tell"
                 plain
                 hotkey="1"
-                label="Tell the agent"
+                label={tellLabel}
                 autoFocus
-                onPress={() => tell($, id, at).catch(() => undefined)}
+                onPress={() => tell($, id, shown).catch(() => undefined)}
               />
               {dot}
               <Button
@@ -2121,7 +2143,7 @@ export const register: Register = (on, options) => {
                 label="Details"
                 onPress={() =>
                   change($, id, r =>
-                    r.current?.shownAt === at
+                    isCurrent(r, shown)
                       ? { ...r, showDetails: !r.showDetails }
                       : r,
                   ).catch(() => undefined)
@@ -2134,7 +2156,7 @@ export const register: Register = (on, options) => {
                 hotkey="3"
                 label={confirming ? 'Confirm false alarm' : 'False alarm'}
                 onPress={() =>
-                  falseAlarm($, id, at).catch(() => undefined)
+                  answer($, id, shown, 'intended').catch(() => undefined)
                 }
               />
               {dot}
@@ -2145,10 +2167,10 @@ export const register: Register = (on, options) => {
                 label="Dismiss"
                 role="dismiss"
                 onPress={() =>
-                  answer($, id, at, 'dismissed').catch(() => undefined)
+                  answer($, id, shown, 'dismissed').catch(() => undefined)
                 }
               />
-              <Text dimColor> · ctrl+x tab</Text>
+              <Text dimColor> · ctrl+x tab{actionsFirst ? count : ''}</Text>
             </Box>
           )
           tree = (
@@ -2160,7 +2182,7 @@ export const register: Register = (on, options) => {
                   <Text dimColor>── </Text>
                   <Text color="warning">▲ </Text>
                   <Text bold>{banner}</Text>
-                  <Text dimColor> · Course Keeper{fill}</Text>
+                  <Text dimColor> · Course Keeper{count}{fill}</Text>
                 </Box>
               )}
               <Box flexDirection="column" paddingLeft={2}>

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Deviation alerts with scripted model replies: the automatic check, Details,
-Tell the agent, False alarm, Dismiss and the manual check.
+the queue, Tell the agent, False alarm, Dismiss and the manual check.
 
 The scripted check replies prove how the plugin handles a reply. They do not
 prove that a real model detects a deviation.
@@ -185,15 +185,29 @@ def alerts(run):
                    save="store-details-hidden")
     run.wait(quoted(ALERT_1["evidence"]), visible=True, timeout=5)
 
-    step("3 tell the agent")
+    step("3 leave the first alert open while the second arrives")
+    run.reply(PROMPT_2, AGENT_2, times=1)
+    run.reply(final(AGENT_2), deviation(**ALERT_2), times=1)
+    ask(run, PROMPT_2, AGENT_2, "turn-2")
+    run.wait("1 waiting", visible=True, timeout=45, save="row-queued")
+    view = run.screen(visible=True)
+    expect(has(view, quoted(ALERT_1["evidence"])) and not has(view, quoted(ALERT_2["evidence"])),
+           "the first alert stays on screen", quoted(ALERT_1["evidence"]), view)
+    run.wait_store(lambda r: (r["current"] or {}).get("evidence") == ALERT_1["evidence"]
+                   and [x["evidence"] for x in r.get("queue", [])] == [ALERT_2["evidence"]]
+                   and not r["alerts"], "only alert 2 waits, neither has an answer",
+                   save="store-queued")
+
+    step("4 tell the agent about the first alert")
     run.reply(note_text(ALERT_1), AGENT_NOTE, times=1)
     run.reply(final(AGENT_NOTE), "verdict: none", times=1)
     mark = run.last_seq()
     focus_row(run, "focus-3")
     run.keys("1")
     row_gone(run, ALERT_1, "told-row-gone")
-    run.wait_store(lambda r: answered(r, ALERT_1, "told the agent") and r["current"] is None,
-                   "alert 1 answered 'told the agent'", save="store-told")
+    run.wait_store(lambda r: answered(r, ALERT_1, "told the agent") and r["queue"] == []
+                   and (r["current"] or {}).get("evidence") == ALERT_2["evidence"],
+                   "alert 1 sent and alert 2 promoted", save="store-told")
     sent = run.wait_request(lambda r: r["seq"] > mark and is_main(r),
                             "the next main-thread request")
     expect(note_text(ALERT_1) in sent["last_user"], "the next main request carries the note",
@@ -209,10 +223,7 @@ def alerts(run):
     expect(not noted, "the plugin's note starts no standing-instruction call", "none",
            json.dumps(noted))
 
-    step("4 false alarm")
-    run.reply(PROMPT_2, AGENT_2, times=1)
-    run.reply(final(AGENT_2), deviation(**ALERT_2), times=1)
-    ask(run, PROMPT_2, AGENT_2, "turn-2")
+    step("5 false alarm")
     row_shows(run, ALERT_2, "row-2", "One module computes every amount")
     focus_row(run, "focus-4")
     run.keys("3")
@@ -242,7 +253,7 @@ def alerts(run):
     view = run.screen(visible=True)
     expect("· Course Keeper" not in view, "no row after a 'none' verdict", "no row", view)
 
-    step("5 dismiss; the row quotes the agent's words without Markdown marks")
+    step("6 dismiss; the row quotes the agent's words without Markdown marks")
     run.reply(PROMPT_4, AGENT_4, times=1)
     run.reply(final(AGENT_4), deviation(**ALERT_4), times=1)
     ask(run, PROMPT_4, AGENT_4_SHOWN, "turn-4")
@@ -256,7 +267,7 @@ def alerts(run):
     run.wait_store(lambda r: answered(r, ALERT_4, "dismissed") and r["current"] is None,
                    "alert 4 answered 'dismissed'", save="store-dismissed")
 
-    step("6 manual check")
+    step("7 manual check")
     run.command("off", "Course Keeper checks are off for this session.", "off")
     run.reply(PROMPT_5, AGENT_5, times=1)
     mark = run.last_seq()

@@ -174,9 +174,16 @@ export function formatInstructions(
     : `${listed}\n\n${WITHDRAWN_HEADING}\n${withdrawn.map(text => `- ${text}`).join('\n')}`
 }
 
-/** The alerts shown in the session with the person's answers, or "None.". */
+/** Answered alerts first, then the one on screen and those waiting behind it. */
+function sessionAlerts(record: CourseKeeperSession): CourseKeeperAlert[] {
+  return record.current === null
+    ? record.alerts
+    : [...record.alerts, record.current, ...record.queue]
+}
+
+/** Keep the previous bound on the number of alerts in a check's prompt. */
 export function formatAlerts(record: CourseKeeperSession): string {
-  const all = record.current ? [...record.alerts, record.current] : record.alerts
+  const all = sessionAlerts(record).slice(-(MAX_ALERTS + 1))
 
   return all.length === 0
     ? NO_ALERTS
@@ -521,66 +528,34 @@ function sameReference(a: string, b: string): boolean {
   return textA.startsWith(textB) || textB.startsWith(textA)
 }
 
-/** True when an alert with this reference and evidence was already shown. */
-export function wasShown(
+/** Waiting alerts also count, even when they fall outside the check's list. */
+function previousAlert(
   record: CourseKeeperSession,
   reference: string,
   evidence: string,
-): boolean {
-  const all = record.current ? [...record.alerts, record.current] : record.alerts
-
+): CourseKeeperAlert | undefined {
   // A record from before 0.6.1 can hold evidence with the model's `\"`.
-  return all.some(
+  return sessionAlerts(record).find(
     a =>
       sameReference(a.reference, reference) &&
       same(unescapeQuotes(a.evidence), unescapeQuotes(evidence), 'evidence'),
   )
 }
 
-/** Moves the current alert into the list of shown alerts, with an answer. */
+/** Only an answer advances the queue. Details and confirmation belong to one alert. */
 export function answerCurrent(
   record: CourseKeeperSession,
-  answer: CourseKeeperAnswer,
+  answer: Exclude<CourseKeeperAnswer, 'replaced by a newer alert'>,
 ): CourseKeeperSession {
   if (record.current === null) return record
-  const { confirmFalseAlarm: _, ...rest } = record
+  const { confirmFalseAlarm: _, sendingSince: _sending, ...rest } = record
+  const [current = null, ...queue] = record.queue
 
   return {
     ...rest,
     alerts: [...record.alerts, { ...record.current, answer }].slice(-MAX_ALERTS),
-    current: null,
-    showDetails: false,
-  }
-}
-
-/**
- * Takes back the answer "told the agent" for the alert shown at `shownAt`,
- * when its note did not reach the agent. The alert is shown again; if a
- * newer alert is shown now, the older one counts as replaced.
- */
-export function restoreUnsent(
-  record: CourseKeeperSession,
-  shownAt: number,
-): CourseKeeperSession {
-  const index = record.alerts.findLastIndex(
-    a => a.shownAt === shownAt && a.answer === 'told the agent',
-  )
-  const alert = record.alerts[index]
-  if (alert === undefined) return record
-
-  if (record.current !== null) {
-    return {
-      ...record,
-      alerts: record.alerts.map((a, i) =>
-        i === index ? { ...a, answer: 'replaced by a newer alert' } : a,
-      ),
-    }
-  }
-
-  return {
-    ...record,
-    alerts: record.alerts.filter((_, i) => i !== index),
-    current: { ...alert, answer: null },
+    current,
+    queue,
     showDetails: false,
   }
 }
@@ -606,10 +581,12 @@ export function applyReply(
   if (reply.verdict === 'none') {
     return withOutcome(record, 'verdict: none', now)
   }
-  if (wasShown(record, reply.reference, reply.evidence)) {
+  const previous = previousAlert(record, reply.reference, reply.evidence)
+  if (previous !== undefined) {
+    const state = record.queue.includes(previous) ? 'waiting' : 'shown'
     return withOutcome(
       record,
-      `verdict: deviation (${reply.reference}), already shown`,
+      `verdict: deviation (${reply.reference}), already ${state}`,
       now,
     )
   }
@@ -624,9 +601,10 @@ export function applyReply(
     shownAt: now,
     answer: null,
   }
-  const replaced = answerCurrent(record, 'replaced by a newer alert')
   const next = withOutcome(
-    { ...replaced, current: shown, showDetails: false },
+    record.current === null
+      ? { ...record, current: shown, showDetails: false }
+      : { ...record, queue: [...record.queue, shown] },
     `verdict: deviation (${reply.reference})`,
     now,
   )
@@ -819,9 +797,9 @@ export function alertSubject(alert: CourseKeeperAlert): string {
   return `this session breaks ${alert.reference}`
 }
 
-/** The alert's headline, as the row and the desktop notification show it. */
-export function alertHeadline(alert: CourseKeeperAlert): string {
-  return `Course Keeper: ${alertSubject(alert)}`
+/** A queued notification names a different alert from the one on screen. */
+export function alertHeadline(alert: CourseKeeperAlert, queued = false): string {
+  return `Course Keeper${queued ? ' (queued)' : ''}: ${alertSubject(alert)}`
 }
 
 /**
@@ -1283,7 +1261,7 @@ export function statusText(
     )
   }
   lines.push('', 'Alerts in this session:')
-  const all = record.current ? [...record.alerts, record.current] : record.alerts
+  const all = sessionAlerts(record)
 
   lines.push(
     ...(all.length === 0
@@ -1292,7 +1270,9 @@ export function statusText(
           (a, i) =>
             `  ${i + 1}. ${a.reference}: ${a.alert}` +
             (a.instead === undefined ? '' : ` Instead: ${a.instead.replace(/\.$/, '')}.`) +
-            ` Answer: ${describeAnswer(a.answer)}.`,
+            (a.answer === null && a !== record.current
+              ? ' Waiting.'
+              : ` Answer: ${describeAnswer(a.answer)}.`),
         )),
   )
   if (record.current) {
@@ -1323,6 +1303,7 @@ export function emptyRecord(): CourseKeeperSession {
     withdrawn: [],
     alerts: [],
     current: null,
+    queue: [],
     showDetails: false,
     lastCheck: null,
     checkingSince: null,
@@ -1394,14 +1375,26 @@ export function normalizeRecord(value: unknown): CourseKeeperSession {
   const instructions = readTexts(value.instructions).slice(0, MAX_INSTRUCTIONS)
   // Absent in a record written before withdrawn instructions were kept.
   const withdrawn = readTexts(value.withdrawn).slice(-MAX_INSTRUCTIONS)
-  const alerts = Array.isArray(value.alerts)
+  const history = Array.isArray(value.alerts)
     ? value.alerts
         .map(readAlert)
         .filter((x): x is CourseKeeperAlert => x !== undefined)
         .map(a => ({ ...a, answer: a.answer ?? 'dismissed' }))
         .slice(-MAX_ALERTS)
     : []
-  const current = readAlert(value.current) ?? null
+  // Before the queue, the plugin recorded a replacement as if the person
+  // had answered. Recover only those alerts, leaving an open one in place.
+  const alerts = history.filter(a => a.answer !== 'replaced by a newer alert')
+  const queue: CourseKeeperAlert[] = history
+    .filter(a => a.answer === 'replaced by a newer alert')
+    .map(a => ({ ...a, answer: null }))
+  if (Array.isArray(value.queue)) {
+    for (const item of value.queue) {
+      const alert = readAlert(item)
+      if (alert?.answer === null) queue.push(alert)
+    }
+  }
+  const current = readAlert(value.current)
   // Both absent in a record written before the learn step existed.
   const learn = readDraft(value.learn)
   // Absent in a record written before /course-keeper init existed.
@@ -1428,9 +1421,13 @@ export function normalizeRecord(value: unknown): CourseKeeperSession {
     instructions,
     withdrawn,
     alerts,
-    current: current === null ? null : { ...current, answer: null },
-    showDetails: value.showDetails === true && current !== null,
-    ...(value.confirmFalseAlarm === true && current !== null
+    current: current === undefined ? queue.shift() ?? null : { ...current, answer: null },
+    queue,
+    ...(current !== undefined && typeof value.sendingSince === 'number' && Number.isFinite(value.sendingSince)
+      ? { sendingSince: value.sendingSince }
+      : {}),
+    showDetails: value.showDetails === true && current !== undefined,
+    ...(value.confirmFalseAlarm === true && current !== undefined
       ? { confirmFalseAlarm: true }
       : {}),
     lastCheck,

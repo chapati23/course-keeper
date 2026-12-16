@@ -50,7 +50,7 @@ type Options = {
   /** A `$.model.complete` call answers once this resolves; asked per call (1, 2, ...). */
   completeWait?: (n: number) => Promise<void> | undefined
   /** True: a prompt the plugin submits does not enter. */
-  refuse?: () => boolean
+  refuse?: () => boolean | Promise<boolean>
   /** What the hooks beneath do with a prompt that is not the plugin's. */
   beneath?: (text: string) => { text: string } | { drop: string }
   /** The project root; `/work/repo` when not given. */
@@ -241,8 +241,8 @@ function world(
 
     return { value: { isSent: false, reason: 'no-surface' } }
   })
-  on('prompt.submit', (_, e) => {
-    if (e.origin.kind === 'plugin' && options.refuse?.()) return { drop: 'a Stop stands' }
+  on('prompt.submit', async (_, e) => {
+    if (e.origin.kind === 'plugin' && (await options.refuse?.())) return { drop: 'a Stop stands' }
     const entered =
       e.origin.kind === 'plugin' || options.beneath === undefined
         ? { text: e.text }
@@ -953,9 +953,10 @@ test('without INVARIANTS.md a prompt is not sent for standing instructions', asy
   expect(toasts).toEqual([])
 })
 
-test('a note that does not enter is not recorded as told, and a double press sends once', async ($, on) => {
+test('a refused note keeps both alerts in place and a double press sends only the first', async ($, on) => {
   let refuse = true
-  const { clock, submitted, toasts } = world(on, () => DEVIATION, 'none', {
+  let reply = DEVIATION
+  const { clock, submitted, toasts } = world(on, () => reply, 'none', {
     refuse: () => refuse,
   })
 
@@ -965,19 +966,212 @@ test('a note that does not enter is not recorded as told, and a double press sen
   await settle(clock)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'details' })
+  reply = deviation('The second act.')
+  await $.turn.complete({ ...END, turnId: 'turn-2', answer: 'The second act.' })
+  await settle(clock)
+  expect((await rowLines(ui)).join('\n')).toContain('Course Keeper · 1 waiting')
   await ui.press({ key: 'tell' })
   await settle(clock)
   expect(toasts.at(-1)).toBe(
-    'Course Keeper could not send the note to the agent. The alert is shown again.',
+    'Course Keeper could not send the note to the agent. The alert stays open.',
   )
-  expect(await ui.find({ type: 'Text', text: /contradicts invariant 1/ })).toBeDefined()
-  expect(await status($)).toContain('Answer: none yet.')
+  const open = (await rowLines(ui)).join('\n')
+  expect(open).toContain('For the agent: Invariant 1 says one service sets every price.')
+  expect(open).toContain('1 waiting')
+  expect(await status($)).not.toContain('Answer: told the agent.')
 
   refuse = false
   await Promise.all([ui.press({ key: 'tell' }), ui.press({ key: 'tell' })])
   await settle(clock)
-  expect(submitted.filter(s => s.origin === 'plugin')).toHaveLength(1)
+  const sent = submitted.filter(s => s.origin === 'plugin')
+  expect(sent).toHaveLength(1)
+  expect(sent[0]?.text).toContain(END.answer)
   expect(await status($)).toContain('Answer: told the agent.')
+  const next = (await rowLines(ui)).join('\n')
+  expect(next).toContain('Agent wrote: “The second act.”')
+  expect(next).not.toContain('For the agent:')
+  expect(next).not.toContain('waiting')
+  await ui.unmount()
+})
+
+test('a second alert waits on desktop through confirmation and a duplicate check', async ($, on) => {
+  let reply = DEVIATION
+  const { clock, submitted, notified, forks } = world(on, () => reply)
+  await personTypes($, 'ok')
+  await settle(clock)
+  await $.turn.complete(END)
+  await settle(clock)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'details' })
+  await ui.press({ key: 'false-alarm' })
+
+  reply = deviation('I added the cache.', 'instruction "Never cache prices"')
+  await $.turn.complete({ ...END, turnId: 'turn-2', answer: 'I added the cache.' })
+  await settle(clock)
+  expect(await command($, 'check')).toContain('already waiting')
+  expect(forks[2]).toContain('Evidence: "I added the cache." The person\'s answer: none yet.')
+  expect(notified).toHaveLength(2)
+  const rows = await rowLines(ui)
+  expect(rows[0]).toBe(CARD[0])
+  expect(rows[2]).toContain('Hide detailsConfirm false alarmCourse Keeper · 1 waiting')
+  expect(rows.join('\n')).toContain(END.answer)
+  const compact = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, maxRows: 5 } })
+  expect((await rowLines(compact))[0]).toContain('4: Dismiss · ctrl+x tab · 1 waiting')
+  await compact.unmount()
+
+  await ui.press({ key: 'false-alarm' })
+  expect(await rowLines(ui)).toEqual([
+    'Breaks instruction: “Never cache prices”✕',
+    'The session keeps prices outside the service.',
+    'Tell the agentDetailsFalse alarmCourse Keeper',
+  ])
+  expect(await status($)).toContain('Answer: false alarm')
+  await ui.press({ key: 'dismiss' })
+  expect(await rowLines(ui)).toEqual([])
+  expect(await status($)).toContain('Answer: dismissed.')
+  expect(submitted.filter(s => s.origin === 'plugin')).toEqual([])
+  expect(notified).toHaveLength(2)
+  await ui.unmount()
+})
+
+test('a check can enqueue while the first note is in flight, even if the send fails', async ($, on) => {
+  let release = (_: boolean) => {}
+  const pending = new Promise<boolean>(resolve => {
+    release = resolve
+  })
+  let reply = DEVIATION
+  const { clock, submitted } = world(on, () => reply, 'none', { refuse: () => pending })
+  await personTypes($, 'ok')
+  await settle(clock)
+  await $.turn.complete(END)
+  await settle(clock)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const sending = ui.press({ key: 'tell' })
+  await settle(clock)
+  expect((await rowLines(ui)).join('\n')).toContain('1: Sending…')
+  reply = deviation('The second act.')
+  await $.turn.complete({ ...END, turnId: 'turn-2', answer: 'The second act.' })
+  await settle(clock)
+  await ui.press({ key: 'dismiss' })
+  expect((await rowLines(ui)).join('\n')).toContain('1 waiting')
+  release(true)
+  await sending
+  await settle(clock)
+
+  const open = (await rowLines(ui)).join('\n')
+  expect(open).toContain(END.answer)
+  expect(open).toContain('1: Tell the agent')
+  expect(submitted.filter(s => s.origin === 'plugin')).toEqual([])
+  await ui.press({ key: 'dismiss' })
+  expect((await rowLines(ui)).join('\n')).toContain('Agent wrote: “The second act.”')
+  await ui.unmount()
+})
+
+/** Two alerts about the same invariant, raised in the same millisecond. */
+function alertPair(sendingSince?: number) {
+  const first = {
+    reference: 'invariant 1',
+    alert: 'First.',
+    evidence: 'First act.',
+    note: 'First note.',
+    shownAt: 1,
+    answer: null,
+  }
+  const second = { ...first, alert: 'Second.', evidence: 'Second act.', note: 'Second note.' }
+  return { v: 1, current: first, queue: [second], sendingSince }
+}
+
+function storedPair(on: On, sendingSince?: number) {
+  mock.store(on, { 'session:session-a': { savedAt: 1, record: alertPair(sendingSince) } })
+}
+
+test('a hot reload redraws a stalled send at its original deadline', async ($, on) => {
+  const { clock } = world(on, () => 'verdict: none')
+  // The host kept the session state. The copy that started the send is gone.
+  const value = alertPair(clock.now() - 4 * 60 * 1000)
+  on('state.get', () => ({ value: { value, version: 1 } }))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await rowLines(ui))[2]).toContain('Sending…')
+  await clock.advance(59_999)
+  await settle(clock)
+  expect((await rowLines(ui))[2]).toContain('Sending…')
+  await clock.advance(1)
+  await settle(clock)
+  expect((await rowLines(ui))[2]).toContain('Tell the agent')
+  expect((await rowLines(ui))[1]).toBe('First.')
+  await ui.unmount()
+})
+
+for (const refused of [true, false]) {
+  test(`a late ${refused ? 'refusal' : 'success'} cannot undo dismissal of a stalled send`, async ($, on) => {
+    let release = (_: boolean) => {}
+    const pending = new Promise<boolean>(resolve => {
+      release = resolve
+    })
+    const { clock, submitted, toasts } = world(on, () => 'verdict: none', 'none', {
+      store: false, refuse: () => pending,
+    })
+    storedPair(on)
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const sending = ui.press({ key: 'tell' })
+    await settle(clock)
+    expect((await rowLines(ui))[2]).toContain('Sending…')
+    await ui.press({ key: 'dismiss' })
+    expect((await rowLines(ui))[1]).toBe('First.')
+
+    // The host can keep the state of a plugin worker that stopped mid-send.
+    await clock.advance(5 * 60 * 1000)
+    await settle(clock)
+    expect((await rowLines(ui))[2]).toContain('Tell the agent')
+    await ui.press({ key: 'dismiss' })
+    expect((await rowLines(ui))[1]).toBe('Second.')
+    release(refused)
+    await sending
+    await settle(clock)
+    expect((await rowLines(ui))[1]).toBe('Second.')
+    const text = await status($)
+    expect(text).toContain('First. Answer: dismissed.')
+    expect(text).toContain('Second. Answer: none yet.')
+    expect(toasts).toEqual([])
+    expect(submitted).toEqual(refused ? [] : [{
+      origin: 'plugin',
+      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.',
+    }])
+    await ui.unmount()
+  })
+}
+
+test('a restart recovers an interrupted send and the waiting alert from the session store', async ($, on) => {
+  const { clock, submitted, notified } = world(on, () => 'verdict: none', 'none', { store: false })
+  storedPair(on, clock.now())
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await rowLines(ui)).join('\n')).toContain('Tell the agentDetailsFalse alarmCourse Keeper · 1 waiting')
+  expect(submitted).toEqual([])
+  await ui.press({ key: 'tell' })
+  await settle(clock)
+  expect(submitted).toEqual([
+    {
+      origin: 'plugin',
+      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.',
+    },
+  ])
+  expect((await rowLines(ui))[1]).toBe('Second.')
+  expect(notified).toEqual([])
+  expect(await status($)).toContain('1. invariant 1: First. Answer: told the agent.')
+  await ui.unmount()
+})
+
+test('two dismissals of the same view cannot dismiss the next alert with the same timestamp', async ($, on) => {
+  const { clock } = world(on, () => 'verdict: none', 'none', { store: false })
+  storedPair(on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await rowLines(ui)).join('\n')).toContain('Agent wrote: “First act.”')
+  await Promise.all([ui.press({ key: 'dismiss' }), ui.press({ key: 'dismiss' })])
+  await settle(clock)
+  expect((await rowLines(ui)).join('\n')).toContain('Agent wrote: “Second act.”')
+  expect(await status($)).toContain('2. invariant 1: Second. Answer: none yet.')
   await ui.unmount()
 })
 
@@ -2910,13 +3104,17 @@ test('beside a project source, numbers name the project\'s invariants and quoted
   reference = 'invariant 2'
   await $.turn.complete({ ...END, turnId: 'turn-2', answer: 'Other words.' })
   await settle(clock)
-  expect(notified[1]?.split('\n')[0]).toBe('Course Keeper: this session breaks invariant 2')
+  expect(notified[1]?.split('\n')[0]).toBe('Course Keeper (queued): this session breaks invariant 2')
 
   reference = 'invariant "**Never push to main.**"'
   await $.turn.complete({ ...END, turnId: 'turn-3' })
   await settle(clock)
-  expect(notified[2]?.split('\n')[0]).toBe('Course Keeper: this session breaks your rule "Never push to main"')
+  expect(notified[2]?.split('\n')[0]).toBe('Course Keeper (queued): this session breaks your rule "Never push to main"')
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await rowLines(ui))[1]).toContain('Session breaks invariant 1 · Course Keeper · 2 waiting')
+  await ui.press({ key: 'dismiss' })
+  expect((await rowLines(ui))[1]).toContain('Session breaks invariant 2 · Course Keeper · 1 waiting')
+  await ui.press({ key: 'dismiss' })
   expect((await rowLines(ui)).slice(1, 3)).toEqual([TOP('Session breaks your rule'), '  Your rule: “Never push to main”'])
   await ui.unmount()
 

@@ -88,7 +88,11 @@ Each value is a path relative to the root: the root of the repository (the main 
 
 ## What you see
 
-When a check finds a deviation, a row above the prompt shows it, as in [the screenshots in the README](../README.md).
+The [row above the prompt](../README.md#how-it-works) shows one alert at a time. If another arrives, the row shows how many are waiting. The alert you are reading stays open, including its details or a request to confirm a false alarm.
+
+Send the note, dismiss the alert or confirm a false alarm to see the oldest waiting alert. If Claude Code refuses the note, the same alert stays open so you can try again. `/course-keeper` lists the waiting alerts in order and shows the evidence and note for the current one.
+
+When you resume a saved session, Course Keeper restores its queue. Starting with 0.11.0, it also recovers saved alerts that an earlier version marked as `replaced by a newer alert`. They wait behind any alert already open, and alerts you answered stay closed.
 
 The top rule names the invariant by its number, or says that the session breaks your rule or your instruction. The next line quotes the invariant's title, or the words of the standing instruction. The title is the invariant's bold lead in the project's invariants, or else its first sentence, as the check read it; without a title the line is left out. When the invariants have no numbers (bullets, for example), the check cites an invariant by those words instead of a number. The top rule then says "Session breaks your rule", and the next line quotes those words. Course Keeper reads the words as the check gave them, with three changes: an escaped quote mark (`\"`) becomes a plain one, bold or italic marks (`*`, `_`) around the words go, and so does the period that ends them. The dots of an ellipsis stay. Each part below starts with its heading in bold. The parts give what the agent did, what the invariant or the instruction asks for instead, and the evidence: what the agent wrote, in quotation marks. The "instead" part is left out when the check gave no such text. An empty line separates the frame from the transcript above and the prompt below. The frame is at most 100 columns wide. When it would not fit the space above the prompt, it drops its empty lines; when it still does not fit, the buttons move into its first line. Either way the buttons stay in view, and their keys work. The quote drops the agent's Markdown marks (`**`, `_`, backticks), so it reads as the transcript shows it.
 
@@ -97,11 +101,17 @@ In the Claude desktop app, and on any surface that draws its own controls, the a
 The row has four buttons:
 
 - `1 Tell the agent` sends the note to the agent as a message from the plugin. In the terminal it has the focus first, so Enter presses it.
+  - While the button reads `Sending…`, you can open Details. Course Keeper ignores presses of the other buttons while it waits for Claude Code to accept or refuse the note.
+  - If the plugin stops mid-send, you can answer the alert again after five minutes or restart the session. Course Keeper never retries on its own. Check the conversation before sending again.
 - `2 Details` shows or hides one more part: the note, the text that "Tell the agent" sends.
-- `3 False alarm` asks you to press it again ("Confirm false alarm"). The second press closes the alert and records that this is no deviation, or that you wanted it. Later checks are told so, and do not raise it again.
+- `3 False alarm` asks you to press it again ("Confirm false alarm"). The second press closes the alert and records that this is no deviation, or that you wanted it. Course Keeper suppresses the same reference and evidence while the alert is in the session history.
 - `4 Dismiss` closes the alert.
 
-In the terminal, press ctrl+x tab (or click the row) to give the row the keyboard, then press a number. In the desktop app, click a button. Course Keeper also raises a desktop notification where Claude Code offers one. In the desktop app, it arrives only when the app has turned on notifications for the session; otherwise only the card shows the alert. Its title is "Course Keeper: this session breaks invariant 1 (One module computes every amount)" (for invariants without numbers: `Course Keeper: this session breaks your rule "One module computes every amount"`), and its text is the sentence about the deviation.
+In the terminal, press ctrl+x tab (or click the row) to give the row the keyboard, then press a number. In the desktop app, click a button.
+
+Course Keeper requests a desktop notification once when it raises each alert. In the desktop app, it arrives only when the app has turned on notifications for the session. A title that starts with `Course Keeper (queued)` means the buttons still apply to the older alert on screen.
+
+The title names the rule, as in `Course Keeper: this session breaks invariant 1 (One module computes every amount)`. For an unnumbered rule it quotes the words, as in `Course Keeper: this session breaks your rule "One module computes every amount"`. The notification text is the sentence about the deviation.
 
 Course Keeper also notes standing instructions: goals or instructions you state in a prompt that stay in force beyond one task. It shows a short notice when it adds one.
 
@@ -134,7 +144,9 @@ Course Keeper also notes standing instructions: goals or instructions you state 
 
 ## What is sent to the model, and when
 
-- **A check**, at the end of each main-agent turn that ends with an answer. Course Keeper asks one question over a copy of the session: the session's own model gets the conversation as the main thread last sent it, plus the agent's final answer of the turn (Claude Code 2.1.332 holds it in the copy as well; 2.1.330 was not checked) and the check prompt (`prompts/check.md`) with the invariants ([The invariants in a request](#the-invariants-in-a-request)), the standing instructions and this session's alerts. The copy has no tools and gives one reply. At most one check runs at a time in a session.
+- **A check** runs at the end of each main-agent turn that ends with an answer. The session's model gets a copy of the conversation as the main thread last sent it, the agent's final answer and the check prompt (`prompts/check.md`). Claude Code 2.1.332 also includes the answer in the copy (untested on 2.1.330).
+  - The prompt includes [the invariants](#the-invariants-in-a-request), the standing instructions and up to 51 entries from the end of the alert list. The list puts answered alerts first, then the current alert, then the waiting alerts.
+  - The copy has no tools and gives one reply. A running check blocks another check in the same session for up to five minutes. After that, a new check can take over and the older reply cannot raise an alert.
 - **A standing-instruction check**, at each prompt you type that has at least 12 characters without the spaces at its start and end, and that does not start with `/` after those spaces. A prompt that starts with a path, such as "/tmp/out is where exports go", gets no such check. The `haiku` model gets `prompts/extract.md` and your prompt as it entered the session (after any other plugin changed or dropped it), without the `<system-reminder>` blocks at its start, and nothing else. The desktop app can put such blocks before the words you type. Course Keeper removes each block that opens with the exact tag `<system-reminder>` and ends at the first `</system-reminder>` after it. It keeps an opening tag with attributes or without a closing tag, and the text after the first closing tag when a block quotes that tag. The 12 characters count after the removal, so a prompt that holds only such blocks gets no check. One prompt adds at most three standing instructions. An instruction that is equal to one in force, apart from case, spacing and Unicode form (an accent written as its own mark or as part of the letter), is not added again. This happens only when Course Keeper finds invariants for the session: a project source, or a marked part in your user CLAUDE.md, which counts in every project. It also happens while checks are off for the session.
 - **Tell the agent** sends the note to the agent only when you press the button.
 - **An init step**, only when you run `/course-keeper init` in a project without a source. One call (`$.model.complete`, no tools and no conversation) on the session's own model gets the init prompt (`prompts/init.md`) and the sources that [The command](#the-command) lists, each in a `<source>` element with its path and kind, within the bounds given there. [Limits](#limits) says how the prompt was tested. `init drop`, `init cancel` and `init yes` send nothing.
@@ -150,7 +162,9 @@ Each prompt that holds the invariants gets this text, in this order:
 
 The learn step reads the project's invariants only when the project has a source: its requests (the draft and the excerpt checks) get parts 1 and 3, without the personal part. With the personal part as the only source, the text is the personal part as it is, numbers kept, and nothing else, in every request. Without any source, Course Keeper does nothing and sends nothing on its own; only `/course-keeper init` sends its one request.
 
-Course Keeper keeps the standing instructions and alerts of the last 20 sessions in its store, a file under your Claude Code configuration directory. It sends them nowhere else. When you run `/compact` in a session that has invariants, Course Keeper asks the summarizer to keep the standing instructions word for word.
+Course Keeper stores the standing instructions, the last 50 answered alerts and the unanswered alerts for each session in a file under your Claude Code configuration directory. The store holds up to 20 sessions. Claude Code limits the store to 4 MiB, so Course Keeper may drop older sessions sooner.
+
+Course Keeper sends this information only as described above. When you run `/compact` in a session that has invariants, Course Keeper asks the summarizer to keep the standing instructions word for word.
 
 ## What it costs
 
