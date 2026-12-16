@@ -29,7 +29,7 @@ Checks a review of this repository applies in addition to the general review ins
 **Trigger:** a change to a command that shows a draft or a destination and writes it in a later step, such as `/course-keeper init yes`.
 
 - Right before the write, the draft, its items and the real path of the destination are the ones that the person saw, and the content of the file is the one that this step read to prepare the write. Go through a cancel, a drop, a second draft that fails and a link that points elsewhere between the preview and the write, and an edit of the file while the step prepares the write. On a difference the command writes nothing and says what changed. (class: stale-confirmation)
-- A value that is compared with a file, a path or a stored value is compared in the form in which it was read. A clean-up for display (white space, a length cut) comes after the comparison. The same clean-up on both sides is right only where the difference that it removes has no meaning, such as CRLF against LF in a list; it is never right for a path or a draft that the person confirmed. A value that is stored after such a clean-up is not cleaned again when it is read back. (class: comparison-after-normalisation)
+- Look for a comparison or a reload where one side went through another clean-up (white space, a length cut) than the other side: equal values then differ, or a saved value is no longer the one that the person saw. (class: comparison-after-normalisation)
 
 ## Text that the person reads
 
