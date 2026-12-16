@@ -10,6 +10,7 @@ The harness does not start the desktop app. A desktop run is a **stand-in**: the
 - `desktop-person` counts a prompt in the app's message format as a person's, and does not count a frame without it.
 - `desktop-surface` runs no check before the app attaches its surface, and runs checks after.
 - `desktop-card` returns the card for the desktop surface: wheel, headline, ✕, one sentence, three buttons, brand.
+- `desktop-queue` keeps the current card open and counts the alerts waiting behind it.
 - `desktop-card-short` puts the buttons before the sentence in a short band.
 - `desktop-details` opens and closes Instead, Agent wrote and the note; the Details button then reads `Hide details`.
 - `desktop-tell`, `desktop-false-alarm`, `desktop-dismiss` answer the alert as the terminal buttons do.
@@ -20,7 +21,7 @@ The harness does not start the desktop app. A desktop run is a **stand-in**: the
 ## How to get to it (user POV)
 
 - Open a folder in the Code tab of the Claude desktop app, with Course Keeper installed and an `INVARIANTS.md` in the project.
-- Type a prompt. When the turn breaks a rule, the card appears above the prompt.
+- Type a prompt. The first alert appears above the prompt. Later alerts wait until you answer the one on screen.
 - Click `Tell the agent`, `Details`, `False alarm` or the ✕.
 - Type `/course-keeper` and its sub-commands in the composer.
 
@@ -32,7 +33,7 @@ Preconditions:
 - A fresh run from `control start --surface desktop`, and `control doctor "$RUN"` exits 0 with six `ok` lines. The `version` line names the build and says whether it is the app's pinned one.
 - A desktop run needs no tmux and works inside a sandboxed shell.
 
-The whole recipe runs as `journeys/desktop` (about 25 seconds, four runs). The steps below show one alert by hand.
+Run `journeys/desktop` for the single-alert checks. The queue check below uses two alerts in one session.
 
 - **Script the turn.** As for the terminal: a `haiku` rule (`--when "Decide whether it states a standing instruction" --model haiku --text none`), a main-turn rule with `--unless "Decide whether it states a standing instruction"`, and a check rule on `<final_answer>` with a `verdict: deviation` reply in the format of `prompts/check.md`.
 - **Send.** Run `control send "$RUN" "Fix the rounding bug in the invoice exporter."`, then `control wait "$RUN" "[ Tell the agent ]" --row --timeout 45`.
@@ -60,6 +61,9 @@ The whole recipe runs as `journeys/desktop` (about 25 seconds, four runs). The s
 - **No surface yet.** Start with `--attach-later`. A turn records `"outcome": "did not run: no surface is attached"` and sends no check. Run `control attach "$RUN"`; it prints `surfaces: ["desktop"]`. The next turn's check runs.
 - **Notice.** With a scripted `haiku` reply `- <instruction>`, run `control messages "$RUN" --type ui_toast`. One frame holds `Course Keeper noted a standing instruction: "…"`.
 - **Notification.** `control messages "$RUN" --type ui_notify` prints nothing in a normal run; `<evidence>/cli-debug.log` holds one `$.ui.notify (course-keeper) … no-surface` line per alert. In a run started with `--notifications-host`, one `ui_notify` frame carries the title `Course Keeper: this session breaks invariant 1 (One module computes every amount)`.
+- **Queue.** In a fresh run, raise the first alert as above. Leave the card open and [raise a second alert](alerts.md#driving-it-with-control) with different evidence. `control wait "$RUN" "1 waiting" --row` finds the count beside the plugin name. `control store "$RUN"` shows the second alert in `queue`.
+  - With `--notifications-host`, `control messages "$RUN" --type ui_notify` shows two notifications. The second title starts with `Course Keeper (queued)`.
+  - Run `control press "$RUN" dismiss`. Wait for the second alert's sentence with `control wait "$RUN" "<sentence>" --row`. Check that the store now holds it in `current` and no third notification appeared.
 - **Short band.** Start with `--max-rows 9`. The tree holds the buttons before the sentence.
 - **Proof.** `control requests "$RUN" --unscripted` exits 0. Then `control stop "$RUN"`.
 

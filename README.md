@@ -4,7 +4,11 @@
 
 You wrote down how your project works. One module handles money. The tool never sends an invoice. Three hours into a session, your agent takes a shortcut that breaks one of those rules, and you find it in review the next day.
 
-**Course Keeper checks every turn of a Claude Code session against your project's rules, in the terminal and in the Claude desktop app.** When the agent breaks one, an alert appears above the prompt at that turn. It names the rule and says what the agent is doing. It also says what the agent should do instead and quotes the agent; in the desktop app, **Details** shows those two parts. One click or key sends that note to the agent.
+**Course Keeper checks every turn of a Claude Code session against your project's rules, in the terminal and in the Claude desktop app.** When the agent breaks a rule, Course Keeper raises an alert. The alert stays above the prompt until you answer it, even if another alert arrives.
+
+Each alert names the rule and says what the agent is doing. It quotes the agent and says what the agent should do instead. In the desktop app, **Details** shows those two parts.
+
+One click or key sends the note to the agent.
 
 <p align="center">
   <picture>
@@ -68,13 +72,21 @@ Without any of these three sources, Course Keeper does nothing in that project o
 ## Why try it
 
 - **Your rules, in plain Markdown.** You write them once, as a numbered list of sentences in `AGENTS.md`, `CLAUDE.md` or `INVARIANTS.md`.
-- **Silent when nothing is wrong.** A turn that keeps the rules shows nothing. The check runs after the turn has ended, so you can keep typing.
+- **Silent when nothing is wrong.** A turn that keeps the rules raises no new alert. The check runs after the turn has ended, so you can keep typing.
 - **You stay in charge.** Course Keeper never blocks, edits or stops the agent's work. It tells you, and you decide whether the agent hears about it ([the decision record](docs/adr/0001-alert-the-person-never-act-on-the-agent.md)).
 
 ## How it works
 
 1. After each turn of the agent, Course Keeper asks the session's own model one question: did this turn break one of your invariants, or an instruction you gave in this session?
-2. If it did, the alert appears above the prompt. In the desktop app, it is a card: click **Tell the agent**, **Details** or **False alarm** (twice, to confirm), or ✕ to dismiss it. In the terminal, it is a framed row: press `1` to tell the agent, `2` for details, `3` twice for a false alarm or `4` to dismiss.
+2. Course Keeper shows one alert at a time. If another arrives, the open alert says `1 waiting`. Run `/course-keeper` to see the whole list.
+3. Send the note, confirm a false alarm or dismiss the alert to see the next one in order. **Details** keeps the alert open.
+
+| Action | Terminal | Desktop app |
+| --- | --- | --- |
+| Send the note | `1` | **Tell the agent** |
+| Show or hide details | `2` | **Details** |
+| Mark a false alarm | `3` twice | **False alarm**, then **Confirm false alarm** |
+| Dismiss | `4` | ✕ |
 
 ![A Claude Code session in the terminal. The agent proposes to round invoice totals in the exporter. Below its answer, a framed Course Keeper alert says that the session breaks invariant 1, "One module computes every amount", states what the agent is doing and what it should do instead, quotes the agent, and offers four buttons: Tell the agent, Details, False alarm and Dismiss.](docs/images/alert.png)
 
@@ -117,7 +129,7 @@ The commands work the same in the terminal and in the desktop app.
 
 - Each check is one call on the session's own model, billed to your credentials. It reuses the session's prompt cache while that cache entry is still live.
 - Each prompt you type, if it has at least 12 characters and is not a slash command, costs one small `haiku` call that looks for standing instructions.
-- Course Keeper keeps the standing instructions and alerts of the last 20 sessions in a file under your Claude Code configuration directory. It never writes `INVARIANTS.md` or `ANTI-PATTERNS.md`. It writes `AGENTS.md` or `CLAUDE.md` only after you enter `/course-keeper init yes`, and then it only appends one section.
+- Course Keeper keeps the standing instructions and alerts of up to 20 sessions in a file under your Claude Code configuration directory. It never writes `INVARIANTS.md` or `ANTI-PATTERNS.md`. It writes `AGENTS.md` or `CLAUDE.md` only after you enter `/course-keeper init yes`, and then it only appends one section.
 - `/course-keeper init` costs one call on the session's own model. It sends the root `AGENTS.md` and `CLAUDE.md`, your user `CLAUDE.md` and the project's feedback memory notes, at most 60,000 characters in all.
 
 [Reference](docs/reference.md) lists exactly what each call sends, the settings and the alert's layout.

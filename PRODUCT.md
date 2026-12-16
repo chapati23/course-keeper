@@ -12,7 +12,9 @@ Engineers and technical founders who run long sessions with an AI coding agent i
 
 ## Product Purpose
 
-Course Keeper is a Claude Code plugin. At the end of each turn of the main agent it checks the session against the invariants (the project's and the person's own) and the person's standing instructions. When the session deviates, it shows an alert above the prompt. Success: the person learns about a deviation at the turn where it happens, not hours later.
+Course Keeper checks each main-agent turn in Claude Code against the project's invariants, the person's own invariants and their standing instructions. It shows one alert above the prompt until the person answers it. Later alerts wait in order, and the open alert shows how many are waiting.
+
+The person should learn about each deviation on the turn where it happens and still be able to act on an earlier alert.
 
 ## Positioning
 
