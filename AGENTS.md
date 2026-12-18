@@ -40,5 +40,5 @@ ci-setup wrote this section. A re-run of ci-setup replaces the text between the 
 
 ## Claims about Course Keeper
 
-- Before you write a claim about what Course Keeper achieves (README, PRODUCT.md, a post, a PR description), read [docs/claims.md](docs/claims.md). Make only the claims it lists as supported, with their limits, and none from its "Do not claim" table.
+- Before you write a claim about what Course Keeper achieves or how well it works (README, PRODUCT.md, `docs/`, a prompt's leading comment, a post, a PR description), read [docs/claims.md](docs/claims.md). Make only the claims it lists as supported, in its wording or a shorter one that keeps the limits, and none from its "Do not claim" table.
 - When an eval run changes what we can claim, update docs/claims.md.

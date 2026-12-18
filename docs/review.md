@@ -45,7 +45,7 @@ Checks a review of this repository applies in addition to the general review ins
 
 ## Claims about what Course Keeper achieves
 
-**Trigger:** a change to a sentence that says what Course Keeper achieves or how well it works, in `README.md`, `PRODUCT.md`, `docs/` or a prompt's leading comment, or a change to `docs/claims.md`.
+**Trigger:** a change to a sentence that says what Course Keeper achieves or how well it works, in `README.md`, `PRODUCT.md`, `docs/`, a prompt's leading comment or the PR description, or a change to `docs/claims.md`.
 
 - Each such sentence matches a supported claim in `docs/claims.md`, keeps its limits, and states nothing from its "Do not claim" table. A changed claim in `docs/claims.md` names its eval run, date and counts. (class: claim-without-evidence)
 
