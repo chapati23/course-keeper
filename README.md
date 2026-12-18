@@ -130,7 +130,7 @@ The commands work the same in the terminal and in the desktop app.
 ## Cost and privacy
 
 - Each check is one call on the session's own model, billed to your credentials. It reuses the session's prompt cache while that cache entry is still live.
-- Each prompt you type, if it has at least 12 characters and is not a slash command, costs one small `haiku` call that looks for standing instructions.
+- Each prompt you type, if it has at least 12 characters and is not a slash command, costs one small `haiku` call that looks for standing instructions. This happens only in a project where Course Keeper finds invariants, from a project source or a marked part in your user `CLAUDE.md`.
 - Course Keeper keeps the standing instructions and alerts of up to 20 sessions in a file under your Claude Code configuration directory. It never writes `INVARIANTS.md` or `ANTI-PATTERNS.md`. It writes `AGENTS.md` or `CLAUDE.md` only after you enter `/course-keeper init yes`, and then it only appends one section.
 - `/course-keeper init` costs one call on the session's own model. It sends the root `AGENTS.md` and `CLAUDE.md`, your user `CLAUDE.md` and the project's feedback memory notes, at most 60,000 characters in all.
 
