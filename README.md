@@ -100,7 +100,7 @@ In the terminal, press Ctrl+X then Tab to focus the alert before using the numbe
 
 Two more things happen in the background:
 
-- **It remembers what you said.** When a prompt gives an instruction that holds beyond one task, such as "never push to main", Course Keeper notes it, and later turns are checked against it too.
+- **It notes what you said.** When a prompt gives an instruction that holds beyond one task, such as "never push to main", Course Keeper can note it as a standing instruction, and the later turns of the session are checked against it too. The noting step does not catch every instruction; `/course-keeper` lists what it noted.
 - **It learns from your answers.** Confirm a false alarm to suppress repeats while the alert is in the session history. When you correct the agent on something that no alert caught, `/course-keeper learn` drafts the missing rule and tests it on this session before you add it.
 
 ## Write rules that get caught

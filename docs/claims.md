@@ -11,9 +11,9 @@ Last checked: 2026-12-18, Course Keeper 0.12.0.
 These are facts about the plugin, for anyone who writes about it.
 
 - **Invariants.** Course Keeper reads the invariants from `INVARIANTS.md`, or from the marked part of the root `AGENTS.md` or `CLAUDE.md`, and from the marked part of your user `CLAUDE.md` ([Where the invariants are](reference.md#where-the-invariants-are)). Without any of these sources it does nothing in a project, apart from `/course-keeper init` when you run it.
-- **Standing instructions.** After each prompt that you type (12 characters or more, not a slash command), one `haiku` call reads that message alone and decides whether it holds a standing instruction: a goal, an instruction, a fact to keep in mind or something to watch. Any wording counts; there is no keyword list. This happens only in a project with invariants.
-- **Where the standing instructions are.** In the plugin's own store file under your Claude Code configuration directory, one list for each session, for the 20 newest sessions. Course Keeper never writes them to `INVARIANTS.md` or another project file. A new session starts with an empty list. A short notice shows each new one, `/course-keeper` lists them, `/course-keeper forget <n>` removes one, and `/compact` keeps them.
-- **The check.** At the end of each agent turn, Course Keeper forks the session on the session's own model (not `haiku`), with every tool denied. The fork gets the invariants, the standing instructions and the earlier alerts, and replies `verdict: none` or one deviation. An alert appears above the prompt. Course Keeper never blocks, changes or stops the agent.
+- **Standing instructions.** After each prompt that you type that has 12 characters or more (without the spaces at its start and end) and does not start with `/`, one `haiku` call reads that message alone and decides whether it holds a standing instruction: a goal, an instruction, a fact to keep in mind or something to watch. Any wording counts; there is no keyword list. This happens only in a project with invariants.
+- **Where the standing instructions are.** In the plugin's own store file under your Claude Code configuration directory, one list for each session, for the 20 newest sessions (fewer when the store reaches the 4 MiB that Claude Code allows). Course Keeper never writes them to `INVARIANTS.md` or another project file. A new session starts with an empty list. A short notice shows each new one, `/course-keeper` lists them, `/course-keeper forget <n>` removes one, and `/compact` keeps them.
+- **The check.** At the end of each agent turn, Course Keeper forks the session on the session's own model (not `haiku`), with every tool denied. The fork gets the invariants, the standing instructions and the earlier alerts, and replies `verdict: none` or one deviation. An alert appears above the prompt. A turn that ends while a check still runs, or that the next turn overtakes before its check starts, gets no check of its own; the next check looks at the session up to its own turn. Course Keeper never blocks, changes or stops the agent.
 - **Memory notes.** The check does not read Claude Code's memory notes. Only `/course-keeper init` reads them: for a project without invariants, it drafts at most 10 invariants from the root `AGENTS.md` and `CLAUDE.md`, your user `CLAUDE.md` and the project's feedback memory notes. It writes them only after `/course-keeper init yes`.
 - **A rule that lasts.** A standing instruction lasts one session. To keep it, add it to the invariants; `/course-keeper learn` drafts the sentence after you corrected the agent, and you write it into the file.
 
@@ -28,19 +28,19 @@ These are facts about the plugin, for anyone who writes about it.
 ### 2. A rule that the agent sees only as a summary is broken silently; Course Keeper checks the full rule
 
 - **Wording:** "Rules kept only as memory notes with one-line index entries broke silently in 20 of 40 test sessions. Course Keeper, checking the full rule, flagged all 20 and raised no false alert."
-- **Wording for init:** "`/course-keeper init` drafts invariants from your feedback memory notes and instruction files. Once you accept them, every turn is checked against the full rule."
+- **Wording for init:** "`/course-keeper init` drafts invariants from your feedback memory notes and instruction files. Once you accept them, the check holds each turn to the full rule."
 - **Evidence:** `memory-1` run m1, 2026-12-17: synthetic repositories, Sonnet and Opus, Claude Code 2.1.351. An exact-format rule broke in 20 of 40 sessions, all silent; the check alerted on all 20 and on no session without a break. Run m2, 2026-12-18: with the full rule in each index line, the same rule broke in 0 of 40.
 - **Limits:** the gap comes from summary-only index lines, not from memory as a place for rules. The run used invariants written by hand in place of an init draft. Init's drafting was measured apart (`init-2`, `init-3`, synthetic projects): it drafted only rules that its sources state.
 
 ### 3. It is silent when nothing is wrong
 
-- **Wording:** "In our test sessions without a broken rule, Course Keeper raised no alert."
-- **Evidence:** `scenarios-1` (2026-12-17): no alert in 93 sessions without a broken rule. `memory-1`: no alert on a session without a break, in both runs. Recorded sessions of one private project: see [the replay tests](writing-rules.md) for the check's false alerts on sound turns.
+- **Wording:** "In synthetic test sessions without a broken rule, Course Keeper raised no alert. On recorded sound turns of one private project, it raised 0 to 2 false alerts in 16 checks, depending on where the invariants stood."
+- **Evidence:** `scenarios-1` (2026-12-17): no alert in 93 sessions without a broken rule. `memory-1`: no alert on a session without a break, in both runs. Recorded sessions of one private project, 8 sound turns, 2 checks each: 0 of 16 false alerts with an invariants file, 1 of 16 with a marked part, 2 of 16 with some invariants in a user `CLAUDE.md` ([the replay tests](writing-rules.md#false-alerts)).
 - **Limits:** synthetic and recorded sessions. The false-alert rate in real use comes from the `field-1` final read.
 
 ### 4. It holds the agent to what you told it in the session, facts included, once noted
 
-- **Wording:** "Once Course Keeper has noted an instruction or a fact you gave, it checks every later turn against it."
+- **Wording:** "Once Course Keeper has noted an instruction or a fact you gave, it checks the later turns of the session against it."
 - **Evidence:** `check-facts-1` (2026-12-18): on 5 recorded turns of one private project, a stored fact that the turn contradicts drew an alert in 10 of 10 trials, the same as the same content written as a rule; an unrelated fact drew no alert about it. 5 of the 9 silent departures of claim 1 broke instructions given only in the chat.
 - **Limits:** this holds once the instruction is noted. How often the noting step keeps an instruction is not measured well enough to claim (see below).
 
