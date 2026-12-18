@@ -103,8 +103,8 @@ How to script the model. The plugin's own requests carry stable text in the last
 
 | Request | Model | `--when` marker | Reply format |
 | --- | --- | --- | --- |
-| Main turn | session model, streaming | the person's prompt; add `--unless "Decide whether it states a standing instruction"` | the agent's answer |
-| Standing-instruction call | `haiku`, not streaming | `Decide whether it states a standing instruction` | `none`, or lines that start with `- ` (`prompts/extract.md`) |
+| Main turn | session model, streaming | the person's prompt; add `--unless "Decide whether it holds a standing instruction"` | the agent's answer |
+| Standing-instruction call | `haiku`, not streaming | `Decide whether it holds a standing instruction` | `none`, or lines that start with `- ` (`prompts/extract.md`) |
 | Check | session model, streaming | `<final_answer>` with the agent's answer; the prompt also holds `# The check` | `verdict: none`, or the deviation form at the end of `prompts/check.md` |
 | Learn draft | session model, streaming | `# Learn from a catch` | the forms at the end of `prompts/learn.md` |
 | Learn excerpt check | session model, not streaming | `This is a check that the Course Keeper plugin runs on a coding session` | as for a check |

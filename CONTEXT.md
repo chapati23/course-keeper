@@ -23,7 +23,7 @@ An optional file, kept by default as `ANTI-PATTERNS.md` at the repository root b
 _Avoid_: examples, appendix, rule book
 
 **Standing instruction**:
-A goal or an instruction that the person stated in a session and that stays in force beyond the task it was given with.
+A goal, an instruction, a fact to keep in mind or something to watch, that the person stated in a session and that should still guide the agent after the step it was given with.
 _Avoid_: preference, constraint, reminder
 
 **Tracked drift**:

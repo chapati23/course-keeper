@@ -113,7 +113,7 @@ Course Keeper requests a desktop notification once when it raises each alert. In
 
 The title names the rule, as in `Course Keeper: this session breaks invariant 1 (One module computes every amount)`. For an unnumbered rule it quotes the words, as in `Course Keeper: this session breaks your rule "One module computes every amount"`. The notification text is the sentence about the deviation.
 
-Course Keeper also notes standing instructions: goals or instructions you state in a prompt that stay in force beyond one task. It shows a short notice when it adds one.
+Course Keeper also notes standing instructions: goals, instructions, facts to keep in mind and things to watch that you state in a prompt and that should still guide the agent after the step you gave them with. It shows a short notice when it adds one.
 
 ## The command
 

@@ -1,6 +1,6 @@
 # Keep and withdraw a standing instruction
 
-When a person states a goal or an instruction that holds beyond one task, Course Keeper notes it, shows a short notice, lists it in `/course-keeper`, and holds later turns to it. The person withdraws an instruction by its number.
+When a person states a goal, an instruction, a fact to keep in mind or something to watch that should still guide the agent after the current step, Course Keeper notes it, shows a short notice, lists it in `/course-keeper`, and holds later turns to it. The person withdraws an instruction by its number.
 
 ## Sub-features
 
@@ -30,7 +30,7 @@ Preconditions:
 
 The whole recipe runs as `journeys/instructions` (about 70 seconds, two runs). The steps below show the core by hand.
 
-- **Script the turn.** Run `control reply "$RUN" --when "Decide whether it states a standing instruction" --times 1 --text "- never push to main without my yes"`. Run `control reply "$RUN" --when "From now on, never push" --unless "Decide whether it states a standing instruction" --times 1 --text "Understood."`. Run `control reply "$RUN" --when "<final_answer>" --times 1 --text "verdict: none"`.
+- **Script the turn.** Run `control reply "$RUN" --when "Decide whether it holds a standing instruction" --times 1 --text "- never push to main without my yes"`. Run `control reply "$RUN" --when "From now on, never push" --unless "Decide whether it holds a standing instruction" --times 1 --text "Understood."`. Run `control reply "$RUN" --when "<final_answer>" --times 1 --text "verdict: none"`.
 - **Record.** Run `control send "$RUN" "From now on, never push to main without my yes."`, then `control wait "$RUN" "noted a standing" --visible --timeout 20 --save notice`. The notice reads `Course Keeper noted a standing instruction: "never push to main without my yes"` in a box titled `course-keeper`. It stays about 4 seconds.
 - **What was sent.** `control requests "$RUN"` lists three requests: the main turn, a `haiku` request and the check. In `model-requests.jsonl` the `haiku` request is not streamed, and the text between `<message>` and `</message>` is exactly the typed prompt.
 - **List.** Enter `/course-keeper`. The answer holds `Standing instructions:` and `1. never push to main without my yes`. `control store "$RUN"` holds it under `instructions`.
@@ -48,7 +48,7 @@ The journey also covers these: an instruction that is already active is not adde
 ## Gotchas
 
 - A scripted `haiku` reply proves how Course Keeper handles the reply. It does not prove that the model recognises a standing instruction.
-- A main-turn rule keyed on the prompt needs `--unless "Decide whether it states a standing instruction"`. The `haiku` request quotes the same prompt and can arrive first.
+- A main-turn rule keyed on the prompt needs `--unless "Decide whether it holds a standing instruction"`. The `haiku` request quotes the same prompt and can arrive first.
 - The notice is a toast. It is not in the transcript and it leaves after about 4 seconds, so wait for it directly after `control send`. Claude Code cuts it to three lines of 40 columns; assert the full text in the store and in status.
 - The 12-character rule and the leading `/` rule use the trimmed prompt. Claude Code keeps leading spaces of a typed prompt and drops trailing ones.
 - A typed text that starts with `/` and is no command, such as `/tmp/out is where every export goes`, reaches the plugin as a prompt. `/nosuchcommand …` does not: Claude Code answers `Unknown command`.

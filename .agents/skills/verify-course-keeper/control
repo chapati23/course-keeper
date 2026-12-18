@@ -46,11 +46,11 @@ Notes
     conversation and in the last user message of the next main request.
   - A typed prompt that is not a slash command needs three scripted replies:
     the main turn, the plugin's haiku call and the check. The haiku call's last
-    user message holds the extract marker "Decide whether it states a standing
+    user message holds the extract marker "Decide whether it holds a standing
     instruction" and its model holds "haiku": script it with
-    reply --when "Decide whether it states a standing instruction" --model haiku
+    reply --when "Decide whether it holds a standing instruction" --model haiku
     --text none (or "- <instruction>" to record one). The main-turn rule keys
-    on the prompt text with --unless "Decide whether it states a standing
+    on the prompt text with --unless "Decide whether it holds a standing
     instruction". The check rule keys on "<final_answer>" (see below).
   - wait --gone succeeds at once when the text is absent. Wait for the text
     first, then wait for it to go. With --after MARK, a wait (with or without
