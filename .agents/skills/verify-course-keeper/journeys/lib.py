@@ -19,7 +19,7 @@ CONTROL = Path(__file__).resolve().parent.parent / "control"
 MARKERS = {
     "check": "It is a check that the Course Keeper plugin runs on a copy of this session",
     "check-head": "# The check",
-    "extract": "Decide whether it states a standing instruction",
+    "extract": "Decide whether it holds a standing instruction",
     "learn": "# Learn from a catch",
     "excerpt": "This is a check that the Course Keeper plugin runs on a coding session",
     "init": "# Draft the invariants of a project",

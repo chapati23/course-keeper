@@ -35,7 +35,7 @@ Preconditions:
 
 Run `journeys/desktop` for the single-alert checks. The queue check below uses two alerts in one session.
 
-- **Script the turn.** As for the terminal: a `haiku` rule (`--when "Decide whether it states a standing instruction" --model haiku --text none`), a main-turn rule with `--unless "Decide whether it states a standing instruction"`, and a check rule on `<final_answer>` with a `verdict: deviation` reply in the format of `prompts/check.md`.
+- **Script the turn.** As for the terminal: a `haiku` rule (`--when "Decide whether it holds a standing instruction" --model haiku --text none`), a main-turn rule with `--unless "Decide whether it holds a standing instruction"`, and a check rule on `<final_answer>` with a `verdict: deviation` reply in the format of `prompts/check.md`.
 - **Send.** Run `control send "$RUN" "Fix the rounding bug in the invoice exporter."`, then `control wait "$RUN" "[ Tell the agent ]" --row --timeout 45`.
 - **Read the card.** Run `control screen "$RUN" --row`. It prints the tree as text, one element per line:
 
