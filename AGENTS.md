@@ -42,3 +42,7 @@ ci-setup wrote this section. A re-run of ci-setup replaces the text between the 
 
 - Before you write a claim about what Course Keeper achieves or how well it works (README, PRODUCT.md, `docs/`, a prompt's leading comment, a post, a PR description), read [docs/claims.md](docs/claims.md). Make only the claims it lists as supported, in its wording or a shorter one that keeps the limits, and none from its "Do not claim" table.
 - When an eval run changes what we can claim, update docs/claims.md.
+
+## Unit tests
+
+- After a change to `hooks/` or `prompts/`, run `claude plugin test .` from the checkout root. It runs the unit tests on a simulated engine. The Gate (`mise run check`) and CI do not run them.
