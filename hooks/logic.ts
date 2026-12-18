@@ -639,15 +639,21 @@ export function shouldExtract(
   )
 }
 
-/** Reads the extract reply: "none", or up to three lines that start "- ". */
+const EXTRACT_NONE_LINE = /^[*_`]*none[*_`]*\.?$/i
+
+/**
+ * Reads the extract reply: "none", or up to three lines that start "- ".
+ * A line "- none" keeps nothing: the model sometimes writes its "none" as a list line,
+ * also in bold, italic or backticks, or with a period.
+ */
 export function parseExtractReply(reply: string): string[] {
   return reply
     .split(/\r?\n/)
     .map(line => line.trim())
     .filter(line => line.startsWith('- '))
-    .slice(0, 3)
     .map(line => clean(line.slice(2), MAX_INSTRUCTION_LENGTH))
-    .filter(line => line !== '')
+    .filter(line => line !== '' && !EXTRACT_NONE_LINE.test(line))
+    .slice(0, 3)
 }
 
 /**
