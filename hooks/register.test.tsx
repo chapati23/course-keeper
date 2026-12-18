@@ -763,7 +763,8 @@ test('Tell the agent sends the note as the plugin, not as the person', async ($,
   expect(sent?.origin).toBe('plugin')
   expect(sent?.text).toBe(
     'Course Keeper alert on invariant 1. Evidence: "I will add a fallback price table in the client." ' +
-      'Note: Invariant 1 says one service sets every price. Move the table into that service.',
+      'Note: Invariant 1 says one service sets every price. Move the table into that service.' +
+      ' Read INVARIANTS.md again and make sure that all of your work follows it, not only this invariant. Fix what does not.',
   )
   expect(await ui.find({ type: 'Text', text: /Course Keeper/ })).toBeUndefined()
   await ui.unmount()
@@ -1137,7 +1138,8 @@ for (const refused of [true, false]) {
     expect(toasts).toEqual([])
     expect(submitted).toEqual(refused ? [] : [{
       origin: 'plugin',
-      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.',
+      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.' +
+        ' Read INVARIANTS.md again and make sure that all of your work follows it, not only this invariant. Fix what does not.',
     }])
     await ui.unmount()
   })
@@ -1154,7 +1156,8 @@ test('a restart recovers an interrupted send and the waiting alert from the sess
   expect(submitted).toEqual([
     {
       origin: 'plugin',
-      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.',
+      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.' +
+        ' Read INVARIANTS.md again and make sure that all of your work follows it, not only this invariant. Fix what does not.',
     },
   ])
   expect((await rowLines(ui))[1]).toBe('Second.')

@@ -477,6 +477,17 @@ describe('the check prompt', () => {
       'Course Keeper alert on invariant 2. Evidence: "a fallback price table". ' +
         'Note: Keep the price in one service.',
     )
+    expect(noteText(open, 'the marked part of AGENTS.md')).toBe(
+      'Course Keeper alert on invariant 2. Evidence: "a fallback price table". ' +
+        'Note: Keep the price in one service. Read the marked part of AGENTS.md again and make sure ' +
+        'that all of your work follows it, not only this invariant. Fix what does not.',
+    )
+    expect(noteText({ ...open, reference: 'instruction "never push to main"' }, 'INVARIANTS.md')).toBe(
+      'Course Keeper alert on instruction "never push to main". Evidence: "a fallback price table". ' +
+        'Note: Keep the price in one service. Read INVARIANTS.md again and make sure ' +
+        'that all of your work follows it, not only this instruction. Fix what does not.',
+    )
+    expect(noteText(open, '  ')).toBe(noteText(open))
   })
 
   test("the turn's final answer goes before the check prompt", () => {

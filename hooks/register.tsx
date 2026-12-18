@@ -1790,7 +1790,9 @@ async function tell($: $, id: string, shown: CourseKeeperAlert) {
   try {
     // Framed by the engine as "The course-keeper plugin sent a message",
     // never as the person's words.
-    const result = await $.prompt.submit({ text: noteText(shown) })
+    // The note names where the invariants are, so the agent can read them again.
+    const place = (await readVision($).catch(() => undefined))?.names.vision
+    const result = await $.prompt.submit({ text: noteText(shown, place) })
     isSent = result.drop === undefined
   } catch {
     isSent = false

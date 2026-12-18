@@ -100,7 +100,7 @@ In the Claude desktop app, and on any surface that draws its own controls, the a
 
 The row has four buttons:
 
-- `1 Tell the agent` sends the note to the agent as a message from the plugin. In the terminal it has the focus first, so Enter presses it.
+- `1 Tell the agent` sends the note to the agent as a message from the plugin. The note ends by asking the agent to read the invariants again, named by where they are (`INVARIANTS.md`, the marked part of `AGENTS.md`), and to make sure that all of its work follows them, not only the cited rule. In the terminal it has the focus first, so Enter presses it.
   - While the button reads `Sending…`, you can open Details. Course Keeper ignores presses of the other buttons while it waits for Claude Code to accept or refuse the note.
   - If the plugin stops mid-send, you can answer the alert again after five minutes or restart the session. Course Keeper never retries on its own. Check the conversation before sending again.
 - `2 Details` shows or hides one more part: the note, the text that "Tell the agent" sends.
