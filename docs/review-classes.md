@@ -2,6 +2,7 @@
 
 The class slugs that review records and `docs/review.md` use in this repository.
 
+- `claim-without-evidence`: A sentence says what Course Keeper achieves without a supported claim in `docs/claims.md` behind it, or drops that claim's limits. First seen 2026-12-18.
 - `comparison-after-normalisation`: A value is cleaned or cut before it is compared with the original, so equal values differ or different values match. First seen 2026-12-15.
 - `failure-counted-as-success`: An error, failed, missing or ungraded result is not detected and is counted as a successful or completed one. First seen 2026-11-25.
 - `parser-misses-nested-syntax`: Code that reads structure from text misreads a nested, look-alike, commented-out or unclosed form of the syntax. First seen 2026-12-15.
