@@ -4,7 +4,7 @@ This file is the one list of claims about what Course Keeper achieves. README, P
 
 The evidence comes from eval runs in a private repository, course-keeper-evals. This file names their folders and gives counts only. "The author's sessions" means the plugin author's own Claude Code sessions, labelled by the author. "Recorded sessions of one private project" means saved sessions of one private codebase.
 
-Last checked: 2026-12-18, Course Keeper 0.12.0. Claim 7 and the note in "How it works" apply from the release after 0.12.0.
+Last checked: 2026-12-18, Course Keeper 0.13.0. Claim 7 and the note in "How it works" apply from 0.13.0.
 
 ## How it works
 
@@ -63,7 +63,7 @@ These are facts about the plugin, for anyone who writes about it.
 
 - **Wording:** "In a test on 25 saved sessions that had broken the project's rules, the note that 'Tell the agent' sends on an invariant alert brought back every one of the 22 sessions it reached."
 - **Evidence:** `override-1` run a3 (2026-12-18), the note of this version (it ends with the request to read the invariants again): 22 of the 22 sessions that got a note were back on track after the second turn, with no new break. The note without that request brought back 18 of 25; a fixed reminder to read the rules again, 24 of 25 (run a1). The 3 sessions without a note had no alert to send.
-- **Limits:** the grader alone decided "back on track"; run a1's blind readers, which moved the old note from 18 to 16, did not run on a3. The same 25 sessions, one trial each, and the sentence was written after a1 showed that the reminder wins. The run measured one form: a single invariants file, named relatively, on invariant alerts. The shipped note fills the same sentence with full paths, a marked part, or two places ("them"), which the run did not measure; an alert on a standing instruction gets no such sentence. Applies from the release after 0.12.0.
+- **Limits:** the grader alone decided "back on track"; run a1's blind readers, which moved the old note from 18 to 16, did not run on a3. The same 25 sessions, one trial each, and the sentence was written after a1 showed that the reminder wins. The run measured one form: a single invariants file, named relatively, on invariant alerts. The shipped note fills the same sentence with full paths, a marked part, or two places ("them"), which the run did not measure; an alert on a standing instruction gets no such sentence. Applies from 0.13.0.
 
 ### Context for every pitch
 
