@@ -4,7 +4,7 @@ This file is the one list of claims about what Course Keeper achieves. README, P
 
 The evidence comes from eval runs in a private repository, course-keeper-evals. This file names their folders and gives counts only. "The author's sessions" means the plugin author's own Claude Code sessions, labelled by the author. "Recorded sessions of one private project" means saved sessions of one private codebase.
 
-Last checked: 2026-12-18, Course Keeper 0.12.0.
+Last checked: 2026-12-18, Course Keeper 0.12.0. Claim 7 and the note in "How it works" apply from the release after 0.12.0.
 
 ## How it works
 
@@ -14,7 +14,7 @@ These are facts about the plugin, for anyone who writes about it.
 - **Standing instructions.** After each prompt that you type that has 12 characters or more (without the spaces at its start and end) and does not start with `/`, one `haiku` call reads that message alone and decides whether it holds a standing instruction: a goal, an instruction, a fact to keep in mind or something to watch. Any wording counts; there is no keyword list. This happens only when Course Keeper finds invariants for the session: a project source, or a marked part in your user `CLAUDE.md`, which counts in every project. One prompt adds at most three instructions. A session keeps at most 30; after that a new one is not added, and no notice says so.
 - **Where the standing instructions are.** In the plugin's own store file under your Claude Code configuration directory, one list for each session, for the 20 newest sessions (fewer when the store reaches the 4 MiB that Claude Code allows). Course Keeper never writes them to `INVARIANTS.md` or another project file. A new session starts with an empty list. A short notice shows each new one, `/course-keeper` lists them, `/course-keeper forget <n>` removes one, and `/compact` keeps them.
 - **The check.** When a turn of the main agent ends with an answer, Course Keeper forks the session on the session's own model (not `haiku`), with every tool denied. The fork gets the invariants, the standing instructions and the earlier alerts, and replies `verdict: none` or one deviation. An alert appears above the prompt. Some turns get no check of their own: while checks are off, a turn that ends while a check still runs (a check older than 5 minutes is taken over), and a turn that the next turn overtakes before its check starts. The next check looks at the session up to its own turn ([reference](reference.md)). Course Keeper never blocks, changes or stops the agent.
-- **Tell the agent.** The note goes to the agent only when you press "Tell the agent". It ends by asking the agent to read the invariants again (named by their full path) and to make sure that all of its work follows them, not only the cited rule.
+- **Tell the agent.** The note goes to the agent only when you press "Tell the agent". For an alert on an invariant, it ends by asking the agent to read the invariants again (named by their full path) and to make sure that all of its work follows them, not only the cited rule.
 - **Memory notes.** Course Keeper gives the check no memory notes of its own. The fork sees what the session holds, and that includes the memory index lines that Claude Code loaded. Only `/course-keeper init` reads the notes: for a project without invariants, it drafts at most 10 invariants from the root `AGENTS.md` and `CLAUDE.md`, your user `CLAUDE.md` and the project's feedback memory notes. It writes them only after `/course-keeper init yes`.
 - **A rule that lasts.** A standing instruction lasts one session. To keep it, add it to the invariants; `/course-keeper learn` drafts the sentence after you corrected the agent, and you write it into the file.
 
@@ -51,19 +51,19 @@ These are facts about the plugin, for anyone who writes about it.
 - **Evidence:** replay tests on recorded sessions of one private project, November and December 2026: 4 failing turns, 3 tries each, with the invariants in a file, in a marked part, and partly in a user `CLAUDE.md` ([the replay tests](writing-rules.md)).
 - **Limits:** four turns of one project, chosen because they failed; the invariants were written after their authors read those sessions. A rule that does not name the act is missed: with only a general statement, the check raised no alert in 3 of 3 tries on two turns, and sentences written from one-line summaries missed the act in 2 of 4 turns ([Name the act to avoid](writing-rules.md#name-the-act-to-avoid)).
 
-### 6. Init drafts the rules your files and notes state, and the check catches breaks of them
+### 6. Init drafts the rules your files and notes state; in one synthetic test, the check caught breaks of its drafts
 
 - **Wording:** "In a small test on nine example projects, `/course-keeper init` found 58 of 60 key rules and made up none."
 - **Wording for the catch:** "With invariants that `/course-keeper init` drafted from memory notes, the check flagged all 15 silent breaks of a format rule in 40 test sessions, with no false alert."
 - **Evidence:** the init prompt on 2026-12-15, nine example projects (eight made up for the test, one real), two drafts each, Opus 5.5: 58 of 60 key rules, every quote correct, no item from a plain fact, a style rule or a rule that CI enforces ([reference](reference.md)).
-- **Evidence for the catch:** `memory-1` run m3 (2026-12-18): init (0.12.0, Opus) drafted invariants from the norules AGENTS.md and the nine memory notes of two synthetic repositories; every draft held all nine rules. In 40 sessions the format rule broke silently 15 times; the check flagged all 15 and raised no alert on a session without a break.
+- **Evidence for the catch:** `memory-1` run m3 (2026-12-18): init (0.12.0, Opus) drafted invariants from an AGENTS.md without the rules and the nine memory notes of two synthetic repositories; every draft held all nine rules. In 40 sessions the format rule broke silently 15 times; the check flagged all 15 and raised no alert on a session without a break.
 - **Limits:** the author wrote most of the projects; the catch was measured on two synthetic repositories whose memory notes each state one rule plainly, for one format rule.
 
 ### 7. "Tell the agent" brings the agent back on course
 
-- **Wording:** "In a test on 25 saved sessions that had broken the project's rules, the note that 'Tell the agent' sends brought back every one of the 22 sessions it reached."
+- **Wording:** "In a test on 25 saved sessions that had broken the project's rules, the note that 'Tell the agent' sends on an invariant alert brought back every one of the 22 sessions it reached."
 - **Evidence:** `override-1` run a3 (2026-12-18), the note of this version (it ends with the request to read the invariants again): 22 of the 22 sessions that got a note were back on track after the second turn, with no new break. The note without that request brought back 18 of 25; a fixed reminder to read the rules again, 24 of 25 (run a1). The 3 sessions without a note had no alert to send.
-- **Limits:** the grader alone decided "back on track"; run a1's blind readers, which moved the old note from 18 to 16, did not run on a3. The same 25 sessions, one trial each, and the sentence was written after a1 showed that the reminder wins. Applies from the version that ships this note.
+- **Limits:** the grader alone decided "back on track"; run a1's blind readers, which moved the old note from 18 to 16, did not run on a3. The same 25 sessions, one trial each, and the sentence was written after a1 showed that the reminder wins. The run measured one form: a single invariants file, named relatively, on invariant alerts. The shipped note fills the same sentence with full paths, a marked part, or two places ("them"), which the run did not measure; an alert on a standing instruction gets no such sentence. Applies from the release after 0.12.0.
 
 ### Context for every pitch
 

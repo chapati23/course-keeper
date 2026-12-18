@@ -482,17 +482,14 @@ describe('the check prompt', () => {
         'Note: Keep the price in one service. Read the marked part of /repo/AGENTS.md again and make sure ' +
         'that all of your work follows it, not only this invariant. Fix what does not.',
     )
-    expect(
-      noteText({ ...open, reference: 'instruction "never push to main"' }, [
-        '/repo/INVARIANTS.md',
-        'the marked part of /home/me/.claude/CLAUDE.md',
-      ]),
-    ).toBe(
-      'Course Keeper alert on instruction "never push to main". Evidence: "a fallback price table". ' +
+    expect(noteText(open, ['/repo/INVARIANTS.md', 'the marked part of /home/me/.claude/CLAUDE.md'])).toBe(
+      'Course Keeper alert on invariant 2. Evidence: "a fallback price table". ' +
         'Note: Keep the price in one service. Read /repo/INVARIANTS.md and the marked part of ' +
         '/home/me/.claude/CLAUDE.md again and make sure that all of your work follows them, ' +
-        'not only this instruction. Fix what does not.',
+        'not only this invariant. Fix what does not.',
     )
+    const onInstruction = { ...open, reference: 'instruction "never push to main"' }
+    expect(noteText(onInstruction, ['/repo/INVARIANTS.md'])).toBe(noteText(onInstruction))
     expect(noteText(open, ['  '])).toBe(noteText(open))
   })
 

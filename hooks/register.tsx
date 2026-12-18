@@ -267,15 +267,6 @@ type Vision = {
 }
 
 /**
- * The vision: the project's source (`readProjectVision`) with the person's own
- * invariants (`readPersonalPart`) beside it. With only the personal part, the
- * vision is that part as it is, numbers kept, with no anti-patterns file and
- * no directive, and `names` name it (`personalNames`). So the personal part
- * alone turns the checks on also when `repo()` fails and there is no project
- * source. Undefined when neither exists: then Course Keeper sends nothing on
- * its own; only `/course-keeper init`, which the person runs, sends a request.
- */
-/**
  * Where the invariants are, by full path, for the note: the invariants file or
  * the marked part of an instruction file, and the marked part of the person's
  * own CLAUDE.md when it stands beside a project source.
@@ -288,6 +279,15 @@ function notePlaces(vision: Vision | undefined): string[] {
   return [own, ...personal]
 }
 
+/**
+ * The vision: the project's source (`readProjectVision`) with the person's own
+ * invariants (`readPersonalPart`) beside it. With only the personal part, the
+ * vision is that part as it is, numbers kept, with no anti-patterns file and
+ * no directive, and `names` name it (`personalNames`). So the personal part
+ * alone turns the checks on also when `repo()` fails and there is no project
+ * source. Undefined when neither exists: then Course Keeper sends nothing on
+ * its own; only `/course-keeper init`, which the person runs, sends a request.
+ */
 async function readVision($: $): Promise<Vision | undefined> {
   return (await readSources($)).vision
 }

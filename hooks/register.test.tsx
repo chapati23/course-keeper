@@ -3733,3 +3733,26 @@ test('without any source to draft from, init says so and sends nothing', async (
   )
   expect(completions).toHaveLength(0)
 })
+
+test('the note names the marked part and the person\'s own invariants by full path', async ($, on) => {
+  const { clock, submitted, files } = world(on, () => DEVIATION, 'none', {
+    env: { CLAUDE_CONFIG_DIR: '/config/claude/', HOME: '/home/p' },
+  })
+  delete files['/work/repo/INVARIANTS.md']
+  files['/work/repo/AGENTS.md'] = `# Agents\n\n## Rules\n${MARK}\n1. One service sets every price.\n`
+  files['/config/claude/CLAUDE.md'] = `${MARK}\n1. Mine.\n`
+
+  await personTypes($, 'ok')
+  await settle(clock)
+  await $.turn.complete(END)
+  await settle(clock)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'tell' })
+  await settle(clock)
+
+  expect(submitted.at(-1)?.text).toContain(
+    ' Read the marked part of /work/repo/AGENTS.md and the marked part of /config/claude/CLAUDE.md again ' +
+      'and make sure that all of your work follows them, not only this invariant. Fix what does not.',
+  )
+  await ui.unmount()
+})
