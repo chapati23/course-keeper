@@ -731,21 +731,24 @@ export function compactInstructions(
 
 /**
  * The message to the agent that "Tell the agent" sends: the reference, the
- * evidence and the note, then, when `place` names where the invariants are
- * (`INVARIANTS.md`, "the marked part of AGENTS.md"), a request to read them
- * again and check all of the work against them.
+ * evidence and the note, then, when `places` name where the invariants are
+ * (an invariants file, "the marked part of /repo/AGENTS.md"), a request to
+ * read them again and check all of the work against them.
  */
-export function noteText(alert: CourseKeeperAlert, place?: string): string {
+export function noteText(alert: CourseKeeperAlert, places: readonly string[] = []): string {
   const note =
     `Course Keeper alert on ${alert.reference}. ` +
     `Evidence: ${quotedSentence(alert.evidence)} Note: ${alert.note}`
-  if (place === undefined || place.trim() === '') return note
+  const named = places.map(place => place.trim()).filter(place => place !== '')
+  if (named.length === 0) return note
   // The agent rechecks all of its work, not only the cited rule: with this
   // request the note brought back 22 of the 22 sessions it reached, without
   // it 18 of 25 (course-keeper-evals override-1, runs a1 and a3).
   const kind = alert.reference.startsWith('instruction') ? 'instruction' : 'invariant'
 
-  return `${note} Read ${place} again and make sure that all of your work follows it, not only this ${kind}. Fix what does not.`
+  const it = named.length === 1 ? 'it' : 'them'
+
+  return `${note} Read ${named.join(' and ')} again and make sure that all of your work follows ${it}, not only this ${kind}. Fix what does not.`
 }
 
 /** The most characters kept of an invariant's title or an instruction in a headline. */

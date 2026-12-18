@@ -37,7 +37,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib import (MARKERS, JourneyFailure, ask, deviation, expect, final, flat, has,  # noqa: E402
+from lib import (MARKERS, JourneyFailure, ask, deviation, invariants_place, expect, final, flat, has,  # noqa: E402
                  is_check, is_excerpt, is_extract, is_main, is_messages, journey, learn_draft,
                  message_in, note_text, notice, quoted_sentence, script_turn, second_run,
                  section, step, unscripted)
@@ -572,7 +572,7 @@ def make_journey(cli):
 
         step(f"{next(n)} Tell the agent: the store records the answer, the tree is empty, the "
              "next main request carries the note")
-        run.reply(note_text(ALERT_1), AGENT_NOTE, times=1)
+        run.reply(note_text(ALERT_1, invariants_place(run)), AGENT_NOTE, times=1)
         run.reply(final(AGENT_NOTE), "verdict: none", times=1)
         mark = run.last_seq()
         label = run.press("Tell the agent", "press finds the Tell the agent Button")
@@ -585,7 +585,7 @@ def make_journey(cli):
         card_gone(run, "after Tell the agent the tree is empty (the card closes)", "told-closed")
         sent = run.wait_request(lambda r: r["seq"] > mark and is_main(r),
                                 "Tell the agent sends the note as the next main request")
-        framed = FRAMED + " " + note_text(ALERT_1)
+        framed = FRAMED + " " + note_text(ALERT_1, invariants_place(run))
         expect(framed in flat(sent["last_user"]), "the next main request carries the note as a "
                "message from the plugin", framed, sent["last_user"][:2000])
         run.expect_wait("▸ Prompt from the course-keeper plugin: " + FRAMED,

@@ -121,14 +121,19 @@ def quoted_sentence(text):
     return f'"{text}"' if re.search(r"[.?!][\"'”’)\]]*$", text) else f'"{text}".'
 
 
-def note_text(a, place="INVARIANTS.md"):
+def note_text(a, place):
     """noteText in hooks/logic.ts: the note that "Tell the agent" sends for alert a, with the request to
-    read the invariants at place again (the fixture's INVARIANTS.md by default)."""
+    read the invariants at place (the full path of the run's INVARIANTS.md, invariants_place) again."""
     kind = "instruction" if a["reference"].startswith("instruction") else "invariant"
     return (f"Course Keeper alert on {a['reference']}. "
             f"Evidence: {quoted_sentence(a['evidence'])} Note: {a['note']}"
             f" Read {place} again and make sure that all of your work follows it, not only this {kind}."
             " Fix what does not.")
+
+
+def invariants_place(run):
+    """The full path of the run's INVARIANTS.md, as the note names it."""
+    return str(Path(run.dir, "scratch/project/INVARIANTS.md"))
 
 
 def notice(*added):
