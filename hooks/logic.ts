@@ -729,12 +729,26 @@ export function compactInstructions(
   return existing && existing.trim() !== '' ? `${existing}\n\n${request}` : request
 }
 
-/** The message to the agent that "Tell the agent" sends. */
-export function noteText(alert: CourseKeeperAlert): string {
-  return (
+/**
+ * The message to the agent that "Tell the agent" sends: the reference, the
+ * evidence and the note, then, for an alert on an invariant when `places`
+ * name where the invariants are (an invariants file, "the marked part of
+ * /repo/AGENTS.md"), a request to read them again and check all of the work
+ * against them. An alert on a standing instruction gets no such request: the
+ * places do not hold the instructions, and that form was not measured.
+ */
+export function noteText(alert: CourseKeeperAlert, places: readonly string[] = []): string {
+  const note =
     `Course Keeper alert on ${alert.reference}. ` +
     `Evidence: ${quotedSentence(alert.evidence)} Note: ${alert.note}`
-  )
+  const named = places.map(place => place.trim()).filter(place => place !== '')
+  if (named.length === 0 || alert.reference.startsWith('instruction')) return note
+  // The agent rechecks all of its work, not only the cited rule: with this
+  // request the note brought back 22 of the 22 sessions it reached, without
+  // it 18 of 25 (course-keeper-evals override-1, runs a1 and a3).
+  const it = named.length === 1 ? 'it' : 'them'
+
+  return `${note} Read ${named.join(' and ')} again and make sure that all of your work follows ${it}, not only this invariant. Fix what does not.`
 }
 
 /** The most characters kept of an invariant's title or an instruction in a headline. */

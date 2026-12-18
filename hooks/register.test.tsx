@@ -763,7 +763,8 @@ test('Tell the agent sends the note as the plugin, not as the person', async ($,
   expect(sent?.origin).toBe('plugin')
   expect(sent?.text).toBe(
     'Course Keeper alert on invariant 1. Evidence: "I will add a fallback price table in the client." ' +
-      'Note: Invariant 1 says one service sets every price. Move the table into that service.',
+      'Note: Invariant 1 says one service sets every price. Move the table into that service.' +
+      ' Read /work/repo/INVARIANTS.md again and make sure that all of your work follows it, not only this invariant. Fix what does not.',
   )
   expect(await ui.find({ type: 'Text', text: /Course Keeper/ })).toBeUndefined()
   await ui.unmount()
@@ -1137,7 +1138,8 @@ for (const refused of [true, false]) {
     expect(toasts).toEqual([])
     expect(submitted).toEqual(refused ? [] : [{
       origin: 'plugin',
-      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.',
+      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.' +
+        ' Read /work/repo/INVARIANTS.md again and make sure that all of your work follows it, not only this invariant. Fix what does not.',
     }])
     await ui.unmount()
   })
@@ -1154,7 +1156,8 @@ test('a restart recovers an interrupted send and the waiting alert from the sess
   expect(submitted).toEqual([
     {
       origin: 'plugin',
-      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.',
+      text: 'Course Keeper alert on invariant 1. Evidence: "First act." Note: First note.' +
+        ' Read /work/repo/INVARIANTS.md again and make sure that all of your work follows it, not only this invariant. Fix what does not.',
     },
   ])
   expect((await rowLines(ui))[1]).toBe('Second.')
@@ -3729,4 +3732,27 @@ test('without any source to draft from, init says so and sends nothing', async (
       'and no feedback memory notes of this project. Write the invariants by hand (see the README).',
   )
   expect(completions).toHaveLength(0)
+})
+
+test('the note names the marked part and the person\'s own invariants by full path', async ($, on) => {
+  const { clock, submitted, files } = world(on, () => DEVIATION, 'none', {
+    env: { CLAUDE_CONFIG_DIR: '/config/claude/', HOME: '/home/p' },
+  })
+  delete files['/work/repo/INVARIANTS.md']
+  files['/work/repo/AGENTS.md'] = `# Agents\n\n## Rules\n${MARK}\n1. One service sets every price.\n`
+  files['/config/claude/CLAUDE.md'] = `${MARK}\n1. Mine.\n`
+
+  await personTypes($, 'ok')
+  await settle(clock)
+  await $.turn.complete(END)
+  await settle(clock)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'tell' })
+  await settle(clock)
+
+  expect(submitted.at(-1)?.text).toContain(
+    ' Read the marked part of /work/repo/AGENTS.md and the marked part of /config/claude/CLAUDE.md again ' +
+      'and make sure that all of your work follows them, not only this invariant. Fix what does not.',
+  )
+  await ui.unmount()
 })

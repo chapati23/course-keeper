@@ -267,6 +267,19 @@ type Vision = {
 }
 
 /**
+ * Where the invariants are, by full path, for the note: the invariants file or
+ * the marked part of an instruction file, and the marked part of the person's
+ * own CLAUDE.md when it stands beside a project source.
+ */
+function notePlaces(vision: Vision | undefined): string[] {
+  if (vision === undefined) return []
+  const own = vision.names.isMarked === true ? `the marked part of ${vision.path}` : vision.path
+  const personal = vision.personal === undefined ? [] : [`the marked part of ${vision.personal.path}`]
+
+  return [own, ...personal]
+}
+
+/**
  * The vision: the project's source (`readProjectVision`) with the person's own
  * invariants (`readPersonalPart`) beside it. With only the personal part, the
  * vision is that part as it is, numbers kept, with no anti-patterns file and
@@ -1776,6 +1789,9 @@ async function answer(
  * note enters the session so a refusal never exposes or displaces the next one.
  */
 async function tell($: $, id: string, shown: CourseKeeperAlert) {
+  // The note names where the invariants are, so the agent can read them again.
+  // Read before the claim, so that no wait falls between the claim and the send.
+  const places = notePlaces(await readVision($).catch(() => undefined))
   // Like a check, a send can leave a mark behind if the worker stops.
   const started = await $.clock.now()
   let claimed = false
@@ -1790,7 +1806,7 @@ async function tell($: $, id: string, shown: CourseKeeperAlert) {
   try {
     // Framed by the engine as "The course-keeper plugin sent a message",
     // never as the person's words.
-    const result = await $.prompt.submit({ text: noteText(shown) })
+    const result = await $.prompt.submit({ text: noteText(shown, places) })
     isSent = result.drop === undefined
   } catch {
     isSent = false
