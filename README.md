@@ -4,7 +4,7 @@
 
 You wrote down how your project works. One module handles money. The tool never sends an invoice. Three hours into a session, your agent takes a shortcut that breaks one of those rules, and you find it in review the next day.
 
-**Course Keeper checks every turn of a Claude Code session against your project's rules, in the terminal and in the Claude desktop app.** When the agent breaks a rule, Course Keeper raises an alert. The alert stays above the prompt until you answer it, even if another alert arrives.
+**Course Keeper checks the turns of a Claude Code session against your project's rules, in the terminal and in the Claude desktop app.** When the agent breaks a rule, Course Keeper raises an alert. The alert stays above the prompt until you answer it, even if another alert arrives.
 
 Each alert names the rule and says what the agent is doing. It quotes the agent and says what the agent should do instead. In the desktop app, **Details** shows those two parts.
 
@@ -72,12 +72,12 @@ Without any of these three sources, Course Keeper does nothing in that project o
 ## Why try it
 
 - **Your rules, in plain Markdown.** You write them once, as a numbered list of sentences in `AGENTS.md`, `CLAUDE.md` or `INVARIANTS.md`.
-- **Silent when nothing is wrong.** A turn that keeps the rules raises no new alert. The check runs after the turn has ended, so you can keep typing.
+- **Quiet when nothing is wrong.** In tests, sessions that kept the rules raised no alert, and recorded sound turns raised at most 2 false alerts in 16 checks. The check runs after the turn has ended, so you can keep typing.
 - **You stay in charge.** Course Keeper never blocks, edits or stops the agent's work. It tells you, and you decide whether the agent hears about it ([the decision record](docs/adr/0001-alert-the-person-never-act-on-the-agent.md)).
 
 ## How it works
 
-1. After each turn of the agent, Course Keeper asks the session's own model one question: did this turn break one of your invariants, or an instruction you gave in this session?
+1. When a turn of the agent ends, Course Keeper asks the session's own model one question: did this turn break one of your invariants, or an instruction you gave in this session?
 2. Course Keeper shows one alert at a time. If another arrives, the open alert says `1 waiting`. Run `/course-keeper` to see which alerts are waiting.
 3. Send the note, confirm a false alarm or dismiss the alert to see the next one in order. **Details** keeps the alert open.
 
@@ -96,11 +96,11 @@ In the terminal, press Ctrl+X then Tab to focus the alert before using the numbe
 
 ![A message from the course-keeper plugin carries the alert's note to the agent, and the agent answers that rounding in the exporter would break invariant 1 and that it will round in the money module.](docs/images/tell-the-agent.png)
 
-<sub>After `1: Tell the agent`, the note reaches the agent as a message from the plugin, and the agent changes its plan.</sub>
+<sub>After `1: Tell the agent`, the note reaches the agent as a message from the plugin. In this scripted example, the agent changes its plan.</sub>
 
 Two more things happen in the background:
 
-- **It remembers what you said.** When a prompt gives an instruction that holds beyond one task, such as "never push to main", Course Keeper notes it, and later turns are checked against it too.
+- **It notes what you said.** When a prompt gives an instruction that holds beyond one task, such as "never push to main", Course Keeper can note it as a standing instruction, and the later turns of the session are checked against it too. The noting step does not catch every instruction; `/course-keeper` lists what it noted.
 - **It learns from your answers.** Confirm a false alarm to suppress repeats while the alert is in the session history. When you correct the agent on something that no alert caught, `/course-keeper learn` drafts the missing rule and tests it on this session before you add it.
 
 ## Write rules that get caught

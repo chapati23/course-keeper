@@ -37,3 +37,8 @@ ci-setup wrote this section. A re-run of ci-setup replaces the text between the 
 - When `actions.lock` has a merge conflict, the owner restores it from `origin/main` and runs `gh actions-lock` again.
 - The owner approves every change to a protected path in the repository CODEOWNERS file. This includes `mise.toml`, `AGENTS.md`, `CLAUDE.md` and the tool configs.
 <!-- ci-setup:end -->
+
+## Claims about Course Keeper
+
+- Before you write a claim about what Course Keeper achieves or how well it works (README, PRODUCT.md, `docs/`, a prompt's leading comment, a post, a PR description), read [docs/claims.md](docs/claims.md). Make only the claims it lists as supported, in its wording or a shorter one that keeps the limits, and none from its "Do not claim" table.
+- When an eval run changes what we can claim, update docs/claims.md.
