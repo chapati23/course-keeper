@@ -1,7 +1,7 @@
 {
   "name": "course-keeper",
   "displayName": "Course Keeper",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Checks a coding session against the invariants in AGENTS.md, CLAUDE.md or INVARIANTS.md and the person's standing instructions, and alerts the person when it deviates.",
   "author": { "name": "Course Keeper authors" },
   "license": "MIT",
