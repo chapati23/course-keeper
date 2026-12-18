@@ -841,6 +841,14 @@ describe('the standing instructions', () => {
     expect(parseExtractReply('- keep \x1b[31mred\x1b[0m out')).toEqual(['keep red out'])
   })
 
+  test('an extract reply of "- none" keeps nothing', () => {
+    expect(parseExtractReply('- none')).toEqual([])
+    expect(parseExtractReply('- None.')).toEqual([])
+    expect(parseExtractReply('- **none**\n- `none`\n  - _None_.')).toEqual([])
+    expect(parseExtractReply('- none\n- a\n- b\n- c')).toEqual(['a', 'b', 'c'])
+    expect(parseExtractReply('- none of the tests may change')).toEqual(['none of the tests may change'])
+  })
+
   test('an equal instruction is not added twice', () => {
     const done = addInstructions(['Never post without my yes'], [
       'never  post without my YES',
