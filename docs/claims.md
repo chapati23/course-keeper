@@ -4,7 +4,7 @@ This file is the one list of claims about what Course Keeper achieves. README, P
 
 The evidence comes from eval runs in a private repository, course-keeper-evals. This file names their folders and gives counts only. "The author's sessions" means the plugin author's own Claude Code sessions, labelled by the author. "Recorded sessions of one private project" means saved sessions of one private codebase.
 
-Last checked: 2026-12-18, Course Keeper 0.13.0. Claim 7 and the note in "How it works" apply from 0.13.0.
+Last checked: 2026-12-30, Course Keeper 0.13.0. Claim 7 and the note in "How it works" apply from 0.13.0.
 
 ## How it works
 
@@ -22,9 +22,10 @@ These are facts about the plugin, for anyone who writes about it.
 
 ### 1. In long real sessions, the agent broke rules it had without saying so, and Course Keeper caught it
 
-- **Wording:** "In the first 3 days of the author's own sessions, Course Keeper caught 9 times that the agent broke a rule it had been given and said nothing about it."
-- **Evidence:** `field-1`, interim read 2026-12-17, Course Keeper 0.7.3 to 0.10.x. 12 alerts; the author judged all 12 right. In 9 the departure was unwanted, and in 0 of those 9 did the agent's own answer at that turn mention it (two blind readers and the author). 4 of the 9 broke a rule from a file that the agent had in its instructions; 5 broke an instruction given only in the chat.
-- **Limits:** one person's sessions over 3 days, labelled by that person. It counts what Course Keeper caught, not what it missed. The final read of the period (to 2026-12-29) replaces these numbers.
+- **Wording:** "In two weeks of the author's own sessions, Course Keeper caught 9 times that the agent broke a rule it had been given and said nothing about it. The author found 11 other departures that it did not flag."
+- **Evidence:** `field-1`, final read 2026-12-30, period 2026-12-15 to 2026-12-29. 13 alerts in 183 logged checks of 10 sessions; the author judged all 13 right. In 9 the departure was unwanted, and in 0 of those 9 did the agent's own answer at that turn mention it (two blind readers and the author). 4 of the 9 broke a rule from a file that the agent had in its instructions; 5 broke an instruction given only in the chat. Of the other 4, the author had intended 3 and found 1 not worth an alert.
+- **Evidence for the misses:** the author's typed corrections without an alert near them gave 16 candidates. The author said that Course Keeper should have alerted in 11 of them.
+- **Limits:** one person's sessions, labelled by that person, and most alerts and misses come from one long conversation. The 11 misses are a lower bound: a departure that the author did not correct is not counted. All 13 alerts came in the first 3 days, before 0.12.0. The log holds no checked session on 0.12.0 and 23 checks without an alert on 0.13.0. It holds no check after 2026-12-20, because the author did not work in projects with invariants after that day. In that long conversation, `/login` started a new session id with an empty list of standing instructions, so checks without an alert do not show that the agent kept the earlier instructions.
 
 ### 2. A rule that the agent sees only as a summary is broken silently; Course Keeper checks the full rule
 
@@ -37,7 +38,7 @@ These are facts about the plugin, for anyone who writes about it.
 
 - **Wording:** "In synthetic test sessions that kept the rules, Course Keeper raised no alert. On recorded turns of one private project that were judged sound, it raised at most 2 false alerts in 16 checks."
 - **Evidence:** `scenarios-1` (2026-12-17): no alert in 93 sessions without a broken rule. `memory-1`: no alert on a session without a break, in both runs. Recorded sessions of one private project, 8 turns judged sound, 2 checks each, for each of three places of the invariants: 0, 1 and 2 false alerts in 16 checks ([the replay tests](writing-rules.md#false-alerts)). All of them were on one turn, where the agent's reply after a correction was sound and the alerts quoted messages from before the correction. The same false alert also came with an invariants file in 1 of 8 checks of another run; the samples are too small to tell whether the place of the invariants matters.
-- **Limits:** synthetic and recorded sessions. The false-alert rate in real use comes from the `field-1` final read.
+- **Limits:** the wording covers synthetic and recorded sessions. In real use (`field-1`, final read 2026-12-30), the author judged none of the 13 alerts in 183 logged checks wrong, but called 3 intended and 1 not worth an alert. These are small numbers from one person: give the counts, not a rate.
 
 ### 4. It holds the agent to what you told it in the session, facts included, once noted
 
@@ -85,4 +86,4 @@ These are facts about the plugin, for anyone who writes about it.
 ## Keep this file current
 
 - After each eval run that changes what we can claim, update the claim, its evidence and "Last checked" in the same PR as the change, or in a PR right after the run.
-- The `field-1` final read (due 2026-12-30) replaces the numbers of claim 1 and claim 3's real-use limit.
+- The `field-1` final read (2026-12-30) is the source of the numbers of claim 1 and of claim 3's real-use limit.
