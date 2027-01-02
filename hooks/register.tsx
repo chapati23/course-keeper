@@ -177,6 +177,9 @@ async function earlierRecord($: $, id: string): Promise<unknown> {
 async function keepHolder($: $, id: string): Promise<void> {
   try {
     if ((await $.state.get(HOLDER)).value === id) return
+    // A check can end after /clear or a fork: its session is not the one on
+    // screen any more, and its id must not enter the new conversation.
+    if ((await $.session.id()) !== id) return
     await $.state.set(HOLDER, id, { lasts: 'transcript' })
   } catch {
     // Only a later session id of this conversation needs it.

@@ -1384,6 +1384,37 @@ test('a conversation that goes on under a new session id keeps its instructions 
   expect(await status($)).toContain('Standing instructions:\n  1. never use npm')
 })
 
+test('a check that ends after /clear does not bring the old instructions back', async ($, on) => {
+  let release = () => {}
+  const forkWait = new Promise<void>(resolve => {
+    release = resolve
+  })
+  let id = 'session-a'
+  const { clock, forks } = world(on, () => DEVIATION, '- never use npm', { id: () => id, forkWait })
+  let holder: string | undefined
+  on('state.get', { key: 'holder' }, () => ({ value: { value: holder, version: holder === undefined ? 0 : 1 } }))
+  on('state.set', { key: 'holder' }, (_, e) => {
+    holder = e.value as string
+
+    return { value: { isSet: true, version: 1 } }
+  })
+  await personTypes($, 'never use npm in this repository')
+  await settle(clock)
+  await $.turn.complete(END)
+  await settle(clock)
+  expect(forks).toHaveLength(1)
+  expect(holder).toBe('session-a')
+
+  // /clear: a new id, and the engine starts without the kept value.
+  id = 'session-b'
+  holder = undefined
+  release()
+  await settle(clock)
+
+  expect(holder).toBe(undefined)
+  expect(await status($)).toContain('Standing instructions:\n  none')
+})
+
 test('after a restart, a fork reads the earlier record from the store, and its own record wins', async ($, on) => {
   world(on, () => 'verdict: none', 'none', { store: false })
   const record = (text: string) => ({ savedAt: 1, record: { v: 1, hasPerson: true, instructions: [text] } })
