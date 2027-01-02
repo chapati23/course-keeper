@@ -101,6 +101,10 @@ import type { EarlierTest, ExcerptResult, FileNames, InitSource, NamedInVision, 
 type $ = EngineInterface
 
 const SESSION = { plugin: 'course-keeper', key: 'session' } as const
+// The id of the session whose record this conversation last wrote. It stays with
+// the conversation: a fork brings it back under a new session id, and /clear
+// starts without it. It holds an id only, because the model can read the file.
+const HOLDER = { plugin: 'course-keeper', key: 'holder' } as const
 const STORE_PREFIX = 'session:'
 const MAX_STORED_SESSIONS = 20
 const USAGE =
@@ -127,22 +131,56 @@ async function load(
   if (held.version > 0) {
     return { record: normalizeRecord(held.value), version: held.version }
   }
-  // Nothing in `$.state` yet: a new session, or one that restarted.
-  let stored: unknown
-  try {
-    stored = await $.store.get(STORE_PREFIX + id)
-  } catch {
-    stored = undefined
-  }
-  const record =
-    typeof stored === 'object' && stored !== null && 'record' in stored
-      ? stored.record
-      : undefined
+  // Nothing in `$.state` yet: a new session, one that restarted, or a
+  // conversation that goes on under a new id (after /login or a fork).
+  const record = (await storedRecord($, id)) ?? (await earlierRecord($, id))
 
   // A restart ends in-flight work, including any attempt to send a note.
   const { learningSince: _, initSince: _init, sendingSince: _sending, ...rest } = normalizeRecord(record)
 
   return { record: { ...rest, checkingSince: null }, version: 0 }
+}
+
+/** The record the store holds for this session; undefined when it holds none. */
+async function storedRecord($: $, id: string): Promise<unknown> {
+  try {
+    const stored = await $.store.get(STORE_PREFIX + id)
+
+    return typeof stored === 'object' && stored !== null && 'record' in stored
+      ? stored.record
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The record this conversation had under its earlier session id. /login can
+ * give a conversation a new id; without this, the standing instructions and the
+ * alerts would be lost. `hasPerson` starts again as false: a fork can be a
+ * `claude -p` run, and the next typed prompt sets it.
+ */
+async function earlierRecord($: $, id: string): Promise<unknown> {
+  try {
+    const { value: earlier } = await $.state.get(HOLDER)
+    if (typeof earlier !== 'string' || earlier === id) return undefined
+    const held = await $.state.get({ ...SESSION, id: earlier })
+    const record = held.version > 0 ? held.value : await storedRecord($, earlier)
+
+    return record === undefined ? undefined : { ...normalizeRecord(record), hasPerson: false }
+  } catch {
+    return undefined
+  }
+}
+
+/** Keeps this session's id with the conversation. Never rejects. */
+async function keepHolder($: $, id: string): Promise<void> {
+  try {
+    if ((await $.state.get(HOLDER)).value === id) return
+    await $.state.set(HOLDER, id, { lasts: 'transcript' })
+  } catch {
+    // Only a later session id of this conversation needs it.
+  }
 }
 
 /** The time each of these stored sessions was saved. */
@@ -232,6 +270,7 @@ async function change(
       // Not awaited: `$.state` holds the record now, and a slow store does
       // not hold up this change or the saves queued after it.
       void save($, id, next)
+      void keepHolder($, id)
 
       return next
     }

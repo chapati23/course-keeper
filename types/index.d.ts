@@ -189,6 +189,10 @@ export type CourseKeeperSession = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'course-keeper': { session: StateFamily<CourseKeeperSession> }
+    'course-keeper': {
+      session: StateFamily<CourseKeeperSession>
+      /** The id of the session whose record this conversation last wrote. */
+      holder: string
+    }
   }
 }

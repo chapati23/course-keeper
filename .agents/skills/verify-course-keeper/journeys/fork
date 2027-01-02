@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""A conversation that goes on under a new session id: /branch keeps the standing
+instruction and the next checks enforce it, /clear starts without it, and /resume of
+the first session brings it back.
+
+/login can also give a conversation a new id. The harness has no account to log in to,
+so /branch stands in for it.
+"""
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib import (ask, expect, flat, is_check, journey, script_turn, section,  # noqa: E402
+                 step, turn)
+
+RULE = "never use npm"
+P1, A1 = "Never use npm in this repository, please.", "Understood, no npm."
+P2, A2 = "Please look at the second file now.", "Looked at the second file."
+P3, A3 = "Please look at the third file now.", "Looked at the third file."
+LISTED = f"Standing instructions: 1. {RULE} Alerts in this session:"
+EMPTY = "Standing instructions: none Alerts in this session:"
+
+
+def session_id(run, sent, after):
+    """Sends a command that changes the session and waits for its result on the screen."""
+    run.send(sent)
+    run.wait(after, timeout=30, save=sent.split()[0].strip("/"))
+
+
+def fork(run):
+    step("an instruction in the first session")
+    script_turn(run, P1, A1, haiku=f"- {RULE}")
+    turn(run, P1, A1, "turn-1", extract=True)
+    first = next(Path(run.dir, "scratch").rglob("projects/**/*.jsonl")).stem
+
+    step("/branch keeps it")
+    session_id(run, "/branch", f"/resume {first}")
+    view = run.command("", "Last check:", "status-branch")
+    expect(LISTED in flat(view), "status after /branch lists the instruction", LISTED, view)
+
+    step("a later check in the branch enforces it")
+    # Claude Code can end the first scripted turn of a branch before Course Keeper has seen
+    # the prompt, so the check of the second turn is the one that is read.
+    script_turn(run, P2, A2, haiku="none")
+    ask(run, P2, A2, "turn-2")
+    script_turn(run, P3, A3, haiku="none")
+    mark, _ = turn(run, P3, A3, "turn-3")
+    check = [r for r in run.requests() if r["seq"] > mark and is_check(r)][-1]
+    held = section(check["last_user"], "## The person's standing instructions",
+                   "## Alerts the person has already received in this session")
+    expect(f"1. {RULE}" in held, "the check request lists the instruction", f"1. {RULE}", held)
+
+    step("/clear starts without it")
+    run.send("/clear")
+    run.wait(A3, timeout=30, gone=True, visible=True)
+    view = run.command("", "Last check:", "status-clear")
+    expect(EMPTY in flat(view), "status after /clear lists no instruction", EMPTY, view)
+
+    step("/resume of the first session brings it back")
+    session_id(run, f"/resume {first}", A1)
+    view = run.command("", "Last check:", "status-resume")
+    expect(LISTED in flat(view), "status after /resume lists the instruction", LISTED, view)
+    run.requests(save="model-requests")
+
+
+if __name__ == "__main__":
+    journey(fork)
