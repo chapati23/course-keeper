@@ -11,6 +11,7 @@ When a person states a goal, an instruction, a fact to keep in mind or something
 - `instr-off` still notes instructions while checks are off.
 - `instr-forget` withdraws instruction n with `/course-keeper forget <n>`; later checks are told not to enforce it.
 - `instr-restate` makes a withdrawn instruction active again when the person states it again.
+- `instr-fork` keeps the instructions when the conversation goes on under a new session id, and `/clear` starts without them.
 - `instr-compact` asks the summarizer of `/compact` to keep the instructions word for word.
 
 ## How to get to it (user POV)
@@ -45,6 +46,12 @@ The whole recipe runs as `journeys/instructions` (about 70 seconds, two runs). T
 
 The journey also covers these: an instruction that is already active is not added twice, a four-line `haiku` reply adds three instructions, a forget during the `haiku` call wins, and `/compact` after `INVARIANTS.md` was deleted carries no instruction.
 
+`journeys/fork` (about 20 seconds, one run) covers `instr-fork`:
+
+- **Branch.** After one turn that notes an instruction, enter `/branch`, then `/course-keeper`. The list holds the instruction. The check of a later turn holds it too.
+- **Clear.** Enter `/clear`, then `/course-keeper`. `Standing instructions:` is followed by `none`.
+- **Resume.** Enter `/resume <id of the first session>`, then `/course-keeper`. The list holds the instruction again.
+
 ## Gotchas
 
 - A scripted `haiku` reply proves how Course Keeper handles the reply. It does not prove that the model recognises a standing instruction.
@@ -54,4 +61,5 @@ The journey also covers these: an instruction that is already active is not adde
 - A typed text that starts with `/` and is no command, such as `/tmp/out is where every export goes`, reaches the plugin as a prompt. `/nosuchcommand …` does not: Claude Code answers `Unknown command`.
 - Claude Code calls the plugin's prompt hook for none of these: the plugin's own commands, `/compact`, and the note that `Tell the agent` sends. The plugin's guards for those cases cannot be reached by a person; only `claude plugin test .` covers them.
 - After two compactions with no turn between, `/compact` answers `Not enough messages to compact.`
-- Not covered: a full list (30 instructions), and the desktop notification.
+- Claude Code can end the first scripted turn after `/branch` without a check. This is also so in 0.13.0. Read the check of the second turn.
+- Not covered: `/login`, which needs an account, a full list (30 instructions), and the desktop notification.

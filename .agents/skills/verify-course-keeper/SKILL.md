@@ -29,7 +29,7 @@ CLAUDE_BIN=/absolute/path/to/claude .agents/skills/verify-course-keeper/journeys
 .agents/skills/verify-course-keeper/journeys/desktop
 ```
 
-The last line is `PASS <evidence directory>`, or the journey exits non-zero and prints `FAIL`, the promise that broke, what it expected, what it saw, and the evidence directory. The journeys are `session`, `alerts`, `instructions`, `learn`, `sources`, `init` (terminal) and `desktop`; [the feature map](features/README.md) says what each one proves.
+The last line is `PASS <evidence directory>`, or the journey exits non-zero and prints `FAIL`, the promise that broke, what it expected, what it saw, and the evidence directory. The journeys are `session`, `alerts`, `instructions`, `fork`, `learn`, `sources`, `init` (terminal) and `desktop`; [the feature map](features/README.md) says what each one proves.
 
 To drive by hand, start a run and keep the two paths that it prints:
 
@@ -166,5 +166,5 @@ Evidence directories accumulate under the system temp directory as `ckv-*`. Copy
 
 - `control`: the session controller for both surfaces. `control --help` prints every command and a block of notes.
 - `desktop_host.py`: the host that a desktop run uses. `control` starts it; do not run it by hand.
-- `journeys/session`, `journeys/alerts`, `journeys/instructions`, `journeys/learn`, `journeys/sources`, `journeys/init`, `journeys/desktop`: one executable proof per feature. Each prints `step <name>` lines and ends with `PASS <evidence directory>`. `journeys/desktop --cli PATH` runs the desktop proof on another Claude Code build.
+- `journeys/session`, `journeys/alerts`, `journeys/instructions`, `journeys/fork`, `journeys/learn`, `journeys/sources`, `journeys/init`, `journeys/desktop`: one executable proof per feature. Each prints `step <name>` lines and ends with `PASS <evidence directory>`. `journeys/desktop --cli PATH` runs the desktop proof on another Claude Code build.
 - `journeys/lib.py`: shared code for the journeys. Read it before you write a new journey; a journey calls `control` as subprocesses, as an agent does.

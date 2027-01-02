@@ -164,6 +164,8 @@ The learn step reads the project's invariants only when the project has a source
 
 Course Keeper stores the standing instructions, the last 50 answered alerts and the unanswered alerts for each session in a file under your Claude Code configuration directory. The store holds up to 20 sessions. Claude Code limits the store to 4 MiB, so Course Keeper may drop older sessions sooner.
 
+When a conversation goes on under a new session id, as after `/branch`, the new session starts with a copy of what Course Keeper kept for the earlier one: the standing and the withdrawn instructions, the alerts, the `off` switch, the last check and a waiting `learn` or `init` draft. A check that still runs at that moment reports to the earlier session only. `/login` can also give a conversation a new id. To find the earlier session, Course Keeper keeps one session id with the conversation, in its transcript file. `/clear` starts without any of this. When the store has dropped the earlier session, the new one starts empty.
+
 Course Keeper sends this information only as described above. When you run `/compact` in a session that has invariants, Course Keeper asks the summarizer to keep the standing instructions word for word.
 
 ## What it costs

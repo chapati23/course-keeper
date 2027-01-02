@@ -39,6 +39,8 @@ const BAND = {
 } as const
 
 type Options = {
+  /** What `$.session.id()` answers; `session-a` when not given. */
+  id?: () => string
   /** False: the test answers `$.store` itself. */
   store?: boolean
   /** The fork answers once this resolves; a function is asked per fork (1, 2, ...). */
@@ -106,7 +108,7 @@ function world(
     return path
   }
 
-  on('session.id', () => ({ value: 'session-a' }))
+  on('session.id', () => ({ value: options.id?.() ?? 'session-a' }))
   on('session.surfaces', () => ({ value: ['terminal'] }))
   on('session.root', () => ({ value: options.root ?? '/work/repo' }))
   on('session.repo', () => {
@@ -723,8 +725,8 @@ test('an alert stored before alerts kept a title still draws, without a title', 
     checkingSince: null,
   }
   let version = 1
-  on('state.get', () => ({ value: { value: held, version } }))
-  on('state.set', (_, e) => {
+  on('state.get', { key: 'session' }, () => ({ value: { value: held, version } }))
+  on('state.set', { key: 'session' }, (_, e) => {
     held = e.value
     version += 1
 
@@ -1218,8 +1220,8 @@ test('an in-flight mark left in state by an earlier copy blocks until it is stal
     checkingSince: clock.now() - 1000,
   }
   let version = 1
-  on('state.get', () => ({ value: { value: held, version } }))
-  on('state.set', (_, e) => {
+  on('state.get', { key: 'session' }, () => ({ value: { value: held, version } }))
+  on('state.set', { key: 'session' }, (_, e) => {
     if (e.ifVersion !== undefined && e.ifVersion !== version) {
       return { value: { isSet: false, version } }
     }
@@ -1338,6 +1340,120 @@ test('the store keeps the newest record when an older save is slow', async ($, o
   expect(held.get('session:session-a')).toMatchObject({
     record: { hasPerson: true, isOff: true },
   })
+})
+
+test('a conversation that goes on under a new session id keeps its instructions and alerts', async ($, on) => {
+  let id = 'session-a'
+  const { clock, forks } = world(on, () => DEVIATION, '- never use npm', { id: () => id })
+  const kept: unknown[] = []
+  on('state.set', { key: 'holder' }, (_, e, next) => {
+    kept.push([e.value, e.lasts])
+
+    return next(e)
+  })
+  await personTypes($, 'never use npm in this repository')
+  await settle(clock)
+  await $.turn.complete(END)
+  await settle(clock)
+  expect(forks).toHaveLength(1)
+  // The engine brings the id back in a fork of the conversation.
+  // The prompt and its record write can both keep it.
+  expect(kept[0]).toEqual(['session-a', 'transcript'])
+  expect(kept.every(x => JSON.stringify(x) === JSON.stringify(kept[0]))).toBe(true)
+
+  // As after /login: the same conversation, another id.
+  id = 'session-b'
+  const shown = await status($)
+  expect(shown).toContain('Standing instructions:\n  1. never use npm')
+  expect(shown).toContain('The session adds a price table to the client')
+
+  // No person has typed in the new session yet: a fork can be a `claude -p` run.
+  await $.turn.complete({ ...END, turnId: 'turn-2' })
+  await settle(clock)
+  expect(forks).toHaveLength(1)
+
+  await personTypes($, 'go on')
+  await settle(clock)
+  await $.turn.complete({ ...END, turnId: 'turn-3' })
+  await settle(clock)
+  expect(forks).toHaveLength(2)
+  expect(forks[1]).toContain('never use npm')
+  expect(kept.at(-1)).toEqual(['session-b', 'transcript'])
+
+  // The two sessions are separate from here on.
+  await command($, 'forget 1')
+  id = 'session-a'
+  expect(await status($)).toContain('Standing instructions:\n  1. never use npm')
+})
+
+test('a typed prompt keeps the session id of a record that an earlier version wrote', async ($, on) => {
+  const { clock } = world(on, () => 'verdict: none', 'none', { store: false })
+  const stored = { savedAt: 1, record: { v: 1, hasPerson: true, instructions: ['never use npm'] } }
+  on('store.get', (_, e) => ({ value: e.key === 'session:session-a' ? stored : undefined }))
+  const kept: unknown[] = []
+  on('state.set', { key: 'holder' }, (_, e, next) => {
+    kept.push(e.value)
+
+    return next(e)
+  })
+
+  // The prompt changes nothing in the record, and its turn can fail before a check.
+  await personTypes($, 'go on')
+  await settle(clock)
+
+  expect(kept).toEqual(['session-a'])
+})
+
+test('a check that ends after /clear does not bring the old instructions back', async ($, on) => {
+  let release = () => {}
+  const forkWait = new Promise<void>(resolve => {
+    release = resolve
+  })
+  let id = 'session-a'
+  const { clock, forks } = world(on, () => DEVIATION, '- never use npm', { id: () => id, forkWait })
+  let holder: string | undefined
+  on('state.get', { key: 'holder' }, () => ({ value: { value: holder, version: holder === undefined ? 0 : 1 } }))
+  on('state.set', { key: 'holder' }, (_, e) => {
+    holder = e.value as string
+
+    return { value: { isSet: true, version: 1 } }
+  })
+  await personTypes($, 'never use npm in this repository')
+  await settle(clock)
+  await $.turn.complete(END)
+  await settle(clock)
+  expect(forks).toHaveLength(1)
+  expect(holder).toBe('session-a')
+
+  // /clear: a new id, and the engine starts without the kept value.
+  id = 'session-b'
+  holder = undefined
+  release()
+  await settle(clock)
+
+  expect(holder).toBe(undefined)
+  expect(await status($)).toContain('Standing instructions:\n  none')
+})
+
+test('after a restart, a fork reads the earlier record from the store, and its own record wins', async ($, on) => {
+  world(on, () => 'verdict: none', 'none', { store: false })
+  const record = (text: string) => ({ savedAt: 1, record: { v: 1, hasPerson: true, instructions: [text] } })
+  const held = new Map<string, unknown>([['session:session-old', record('never use npm')]])
+  on('store.get', (_, e) => ({ value: held.get(e.key) }))
+  let holder: string | undefined
+  on('state.get', { key: 'holder' }, () => ({ value: { value: holder, version: holder === undefined ? 0 : 1 } }))
+
+  // Without the kept id (a new conversation, or after /clear) nothing carries over.
+  expect(await status($)).toContain('Standing instructions:\n  none')
+  holder = 'session-old'
+  expect(await status($)).toContain('Standing instructions:\n  1. never use npm')
+  held.set('session:session-a', record('never use yarn'))
+  const own = await status($)
+  expect(own).toContain('Standing instructions:\n  1. never use yarn')
+  expect(own).not.toContain('never use npm')
+  // The store dropped the earlier session.
+  held.clear()
+  expect(await status($)).toContain('Standing instructions:\n  none')
 })
 
 test('/course-keeper off during a check stops its fork; /course-keeper check still runs', async ($, on) => {
@@ -1479,8 +1595,8 @@ test('a withdrawn instruction stated again is no longer withdrawn when the list 
     checkingSince: null,
   }
   let version = 1
-  on('state.get', () => ({ value: { value: held, version } }))
-  on('state.set', (_, e) => {
+  on('state.get', { key: 'session' }, () => ({ value: { value: held, version } }))
+  on('state.set', { key: 'session' }, (_, e) => {
     if (e.ifVersion !== undefined && e.ifVersion !== version) {
       return { value: { isSet: false, version } }
     }
@@ -1521,8 +1637,8 @@ test('/course-keeper forget during the extract call is not undone by its reply',
     checkingSince: null,
   }
   let version = 1
-  on('state.get', () => ({ value: { value: held, version } }))
-  on('state.set', (_, e) => {
+  on('state.get', { key: 'session' }, () => ({ value: { value: held, version } }))
+  on('state.set', { key: 'session' }, (_, e) => {
     if (e.ifVersion !== undefined && e.ifVersion !== version) {
       return { value: { isSet: false, version } }
     }
@@ -2201,8 +2317,8 @@ test('a stale learn mark does not block', async ($, on) => {
     learningSince: clock.now() - 10 * 60 * 1000,
   }
   let version = 1
-  on('state.get', () => ({ value: { value: held, version } }))
-  on('state.set', (_, e) => {
+  on('state.get', { key: 'session' }, () => ({ value: { value: held, version } }))
+  on('state.set', { key: 'session' }, (_, e) => {
     if (e.ifVersion !== undefined && e.ifVersion !== version) {
       return { value: { isSet: false, version } }
     }
