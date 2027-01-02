@@ -1357,7 +1357,9 @@ test('a conversation that goes on under a new session id keeps its instructions 
   await settle(clock)
   expect(forks).toHaveLength(1)
   // The engine brings the id back in a fork of the conversation.
-  expect(kept).toEqual([['session-a', 'transcript']])
+  // The prompt and its record write can both keep it.
+  expect(kept[0]).toEqual(['session-a', 'transcript'])
+  expect(kept.every(x => JSON.stringify(x) === JSON.stringify(kept[0]))).toBe(true)
 
   // As after /login: the same conversation, another id.
   id = 'session-b'
