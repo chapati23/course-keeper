@@ -1384,6 +1384,24 @@ test('a conversation that goes on under a new session id keeps its instructions 
   expect(await status($)).toContain('Standing instructions:\n  1. never use npm')
 })
 
+test('a typed prompt keeps the session id of a record that an earlier version wrote', async ($, on) => {
+  const { clock } = world(on, () => 'verdict: none', 'none', { store: false })
+  const stored = { savedAt: 1, record: { v: 1, hasPerson: true, instructions: ['never use npm'] } }
+  on('store.get', (_, e) => ({ value: e.key === 'session:session-a' ? stored : undefined }))
+  const kept: unknown[] = []
+  on('state.set', { key: 'holder' }, (_, e, next) => {
+    kept.push(e.value)
+
+    return next(e)
+  })
+
+  // The prompt changes nothing in the record, and its turn can fail before a check.
+  await personTypes($, 'go on')
+  await settle(clock)
+
+  expect(kept).toEqual(['session-a'])
+})
+
 test('a check that ends after /clear does not bring the old instructions back', async ($, on) => {
   let release = () => {}
   const forkWait = new Promise<void>(resolve => {

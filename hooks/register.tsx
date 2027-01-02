@@ -759,6 +759,9 @@ async function notePrompt(
 ): Promise<void> {
   const id = await $.session.id()
   await change($, id, r => (r.hasPerson ? r : { ...r, hasPerson: true }))
+  // Also when the prompt changes nothing: a record of an earlier version has no
+  // kept id, and a turn that fails (a usage limit before /login) writes none.
+  void keepHolder($, id)
   // A system-reminder block before the person's words is not theirs.
   const words = withoutLeadingReminders(text)
   if (!shouldExtract(words, isCommand, isMeta)) return

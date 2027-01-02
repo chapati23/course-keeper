@@ -12,7 +12,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib import (ask, expect, flat, is_check, journey, script_turn, section,  # noqa: E402
-                 step, turn)
+                 step, turn, unscripted)
 
 RULE = "never use npm"
 P1, A1 = "Never use npm in this repository, please.", "Understood, no npm."
@@ -22,10 +22,10 @@ LISTED = f"Standing instructions: 1. {RULE} Alerts in this session:"
 EMPTY = "Standing instructions: none Alerts in this session:"
 
 
-def session_id(run, sent, after):
+def change_session(run, sent, after, visible=False):
     """Sends a command that changes the session and waits for its result on the screen."""
     run.send(sent)
-    run.wait(after, timeout=30, save=sent.split()[0].strip("/"))
+    run.wait(after, timeout=30, visible=visible, save=sent.split()[0].strip("/"))
 
 
 def fork(run):
@@ -35,7 +35,7 @@ def fork(run):
     first = next(Path(run.dir, "scratch").rglob("projects/**/*.jsonl")).stem
 
     step("/branch keeps it")
-    session_id(run, "/branch", f"/resume {first}")
+    change_session(run, "/branch", f"/resume {first}")
     view = run.command("", "Last check:", "status-branch")
     expect(LISTED in flat(view), "status after /branch lists the instruction", LISTED, view)
 
@@ -58,10 +58,11 @@ def fork(run):
     expect(EMPTY in flat(view), "status after /clear lists no instruction", EMPTY, view)
 
     step("/resume of the first session brings it back")
-    session_id(run, f"/resume {first}", A1)
+    change_session(run, f"/resume {first}", A1, visible=True)
     view = run.command("", "Last check:", "status-resume")
     expect(LISTED in flat(view), "status after /resume lists the instruction", LISTED, view)
     run.requests(save="model-requests")
+    unscripted(run)
 
 
 if __name__ == "__main__":
